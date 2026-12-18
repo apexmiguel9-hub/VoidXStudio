@@ -293,17 +293,37 @@ pub(super) fn submenu_at<R>(ui: &mut Ui, options: SubmenuOptions<'_>, add: impl 
     let screen = ui.ctx().content_rect();
     let mobile = screen.height() < 600.0;
     let mut pos = if mobile { pos2(r.max.x + gap, crate::tabs::HEIGHT + 48.0) } else { pos2(r.max.x + gap, r.min.y - 8.0) };
-    pos.x = pos.x.min(screen.max.x - 248.0).max(screen.min.x + 8.0);
-    // No room beside the row (a phone): the submenu covers its parent instead of running off screen.
-    let cramped = pos.x + MENU_W > screen.max.x;
-    if cramped {
+    // Phase 4c Bug B (small screens): when the submenu's full width does not fit to the RIGHT of
+    // its row, the old clamp slid the panel on top of its parent menu — on narrow screens the
+    // parent rows became unreachable and the submenu's visible strip too small to tap. Open it
+    // BELOW the parent row instead, anchored to the parent's left edge; menu_frame's Android
+    // ScrollArea plus `constrain` handle the vertical fit. Adaptive to the available space: no
+    // fixed resolutions or per-device offsets. Short ("mobile") screens keep the original
+    // top-anchored path. One-shot placement log per submenu key: field diagnostics for the
+    // small-screen menu reports (never per-frame).
+    let fits_right = pos.x + MENU_W <= screen.max.x;
+    let mut below_row = false;
+    if fits_right {
+        pos.x = pos.x.min(screen.max.x - 248.0).max(screen.min.x + 8.0);
+    } else if mobile {
         pos.x = (screen.max.x - MENU_W - 8.0).max(screen.min.x + 4.0);
+    } else {
+        pos = pos2((r.min.x - 8.0).max(screen.min.x + 8.0), r.max.y + 4.0);
+        below_row = true;
+    }
+    let placement_key = (area, pos, below_row);
+    if ui.data(|d| d.get_temp::<(Id, egui::Pos2, bool)>(Id::unique(("submenu_placed", key)))).is_none() {
+        ui.data_mut(|d| d.insert_temp(Id::unique(("submenu_placed", key)), placement_key));
+        log::info!(
+            "voidx submenu `{key}`: row {:?} -> pos {:?} (fits_right={fits_right}, below_row={below_row}, mobile={mobile}, screen={screen:?})",
+            r, pos
+        );
     }
     let child = At { root: at.root, path: key.to_string() };
     let shown = egui::Area::new(area)
         .fixed_pos(pos)
         .order(egui::Order::Foreground)
-        .constrain((constrain || cramped) && !mobile)
+        .constrain((constrain || below_row) && !mobile)
         .show(ui.ctx(), |ui| menu_frame(ui, t, child, add));
     let panel = shown.response.rect;
     with_level(ui.ctx(), &at, |l| l.panel = Some(panel));

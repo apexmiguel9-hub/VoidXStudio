@@ -340,6 +340,11 @@ pub fn main_menu_id() -> Id {
     Id::unique("main_menu")
 }
 
+/// When the current main-menu episode opened (egui time), for the opening-frame grace below.
+fn menu_opened_at_id() -> Id {
+    Id::unique("main_menu_opened_at")
+}
+
 /// Whether `p` is over a menu (any foreground area).
 fn over_menu_at(ctx: &egui::Context, p: egui::Pos2) -> bool {
     ctx.layer_id_at(p).is_some_and(|l| l.order == egui::Order::Foreground)
@@ -399,6 +404,24 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
         set_open(ctx, ctx_menu_id(), "", open.then_some(SELECT_LAYER));
     }
     // Main menu.
+    //
+    // Opening grace for touch (Phase 4c Bug B): the tap that opens the menu RELEASES on the
+    // opening frame — `clicked()` fires on release, and a host may deliver press+release batched
+    // in one frame (an on-demand render loop drains both commands together). `released_outside`
+    // would then count that very release as "outside the menu" (the logo button sits above the
+    // panel) and close the menu before it is ever seen. Remember when the episode opened and
+    // ignore outside-releases in the OPENING FRAME only; every later release closes normally.
+    // One-shot open/close logging: field diagnostics for the small-screen menu reports
+    // (transitions only, never per-frame).
+    let menu_now = ctx.input(|i| i.time);
+    let menu_opened_at: Option<f64> = ctx.data(|d| d.get_temp(menu_opened_at_id()));
+    if app.ui.main_menu && menu_opened_at.is_none() {
+        ctx.data_mut(|d| d.insert_temp(menu_opened_at_id(), menu_now));
+        log::info!("voidx main menu: opened at t={menu_now}, screen {:?}", ctx.content_rect());
+    } else if !app.ui.main_menu && menu_opened_at.is_some() {
+        ctx.data_mut(|d| d.remove_temp::<f64>(menu_opened_at_id()));
+        log::info!("voidx main menu: closed at t={menu_now}");
+    }
     if app.ui.main_menu {
         let mut close = false;
         let area = egui::Area::new(main_menu_id())
@@ -447,7 +470,10 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                     }
                 });
             });
-        let clicked_outside = released_outside(ctx, area.response.rect) || ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let opened_at = ctx.data(|d| d.get_temp::<f64>(menu_opened_at_id())).unwrap_or(menu_now);
+        let just_opened = menu_now <= opened_at;
+        let clicked_outside = !just_opened
+            && (released_outside(ctx, area.response.rect) || ctx.input(|i| i.key_pressed(egui::Key::Escape)));
         if close || clicked_outside {
             app.ui.main_menu = false;
             forget_tree(ctx, main_menu_id());
