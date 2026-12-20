@@ -84,9 +84,9 @@ impl Ui {
 }
 
 /// A node inside the top strip (the mobile bar and the desktop strip both live there). The
-/// AccessKit bounds are not `f32`, so both sides go through `f64::from`.
+/// AccessKit bounds are `f64`; the strip's height goes through `f64::from`.
 fn in_strip(n: &Node) -> bool {
-    n.bounds().is_some_and(|b| f64::from(b.y1) <= f64::from(crate::tabs::HEIGHT) + 1.0)
+    n.bounds().is_some_and(|b| b.y1 <= f64::from(crate::tabs::HEIGHT) + 1.0)
 }
 
 /// The active document's node count, including its page.
