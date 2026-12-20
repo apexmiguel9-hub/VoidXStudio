@@ -203,7 +203,10 @@ fn desktop_keeps_its_side_panels_and_has_no_bottom_navigation() {
     let nodes = u.nodes();
     assert!(nodes.iter().any(|n| n.label().is_some_and(|l| l.trim() == "Variables")), "the rail keeps its Variables button");
     assert!(nodes.iter().any(|n| n.label().is_some_and(|l| l.trim() == "Pages")), "the desktop left panel is drawn");
-    let in_bottom = |n: &Node| n.bounds().is_some_and(|b| b.y0 > f64::from(DESK.y) - 60.0);
+    // The band the navigation row would occupy (the bottom NAV_H points). The desktop toolbar's
+    // mode switcher ("Design"/"Prototype" at y≈848) stays above it; the nav tabs would start at
+    // y≈856 — a 2 pt margin each side, deterministic from the layout constants.
+    let in_bottom = |n: &Node| n.bounds().is_some_and(|b| b.y0 > f64::from(DESK.y) - NAV_H - 2.0);
     for label in ["Layers", "Assets", "Design", "Prototype"] {
         assert!(
             !nodes.iter().any(|n| in_bottom(n) && n.label().is_some_and(|l| l.trim() == label)),

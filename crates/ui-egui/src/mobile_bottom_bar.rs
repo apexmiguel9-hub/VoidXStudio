@@ -147,8 +147,10 @@ fn nav_row(app: &mut FigApp, ui: &mut Ui, t: &Tokens, rect: Rect) {
             app.ui.right_tab = crate::RightTab::Prototype;
             app.ui.mobile_panel = Some(MobilePanel::Right);
         }
-        // Selecting the open destination closes the sheet, as the old side buttons did.
-        Some(0) | Some(1) | Some(2) | Some(3) => {
+        // Selecting the open destination closes the sheet, as the old side buttons did. `Some(_)`
+        // covers the guarded arms' fall-through (the active destination) — `picked` is only ever
+        // 0..=3 or None, and closing on any other value would be harmless anyway.
+        Some(_) => {
             app.ui.mobile_prev = open;
             app.ui.mobile_panel = None;
         }
