@@ -316,7 +316,8 @@ pub(super) fn submenu_at<R>(ui: &mut Ui, options: SubmenuOptions<'_>, add: impl 
         ui.data_mut(|d| d.insert_temp(Id::unique(("submenu_placed", key)), placement_key));
         log::info!(
             "voidx submenu `{key}`: row {:?} -> pos {:?} (fits_right={fits_right}, below_row={below_row}, mobile={mobile}, screen={screen:?})",
-            r, pos
+            r,
+            pos
         );
     }
     let child = At { root: at.root, path: key.to_string() };

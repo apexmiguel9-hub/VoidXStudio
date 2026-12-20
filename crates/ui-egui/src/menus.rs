@@ -472,8 +472,7 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
             });
         let opened_at = ctx.data(|d| d.get_temp::<f64>(menu_opened_at_id())).unwrap_or(menu_now);
         let just_opened = menu_now <= opened_at;
-        let clicked_outside = !just_opened
-            && (released_outside(ctx, area.response.rect) || ctx.input(|i| i.key_pressed(egui::Key::Escape)));
+        let clicked_outside = !just_opened && (released_outside(ctx, area.response.rect) || ctx.input(|i| i.key_pressed(egui::Key::Escape)));
         if close || clicked_outside {
             app.ui.main_menu = false;
             forget_tree(ctx, main_menu_id());
