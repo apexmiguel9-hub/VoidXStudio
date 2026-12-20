@@ -58,6 +58,22 @@ impl Ui {
         self.button(p, false);
     }
 
+    /// A node whose accessible name is exactly `label`; panics when the control is not on screen.
+    fn node(&mut self, label: &str) -> Node {
+        self.nodes().into_iter().find(|n| n.label().is_some_and(|l| l.trim() == label)).unwrap_or_else(|| panic!("no {label:?} on screen"))
+    }
+
+    fn centre(&self, n: &Node) -> Pos2 {
+        let b = n.bounds().expect("bounds");
+        pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
+    }
+
+    fn click_label(&mut self, label: &str) {
+        let n = self.node(label);
+        let p = self.centre(&n);
+        self.click(p);
+    }
+
     fn nodes(&mut self) -> Vec<Node> {
         self.ctx.enable_accesskit();
         let out = self.frame(vec![]);
