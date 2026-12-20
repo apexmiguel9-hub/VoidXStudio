@@ -136,7 +136,13 @@ impl FigApp {
                     self.ui.palette_focus_pending = true;
                 }
                 "panel.design" if self.session.doc().is_ok_and(figcraft_engine::board::is_board) => self.ui.board_panel = !self.ui.board_panel,
-                "panel.design" => self.ui.right_tab = RightTab::Design,
+                "panel.design" => {
+                    self.ui.right_tab = RightTab::Design;
+                    // Narrow: the right panel lives in the bottom sheet; asking for Design opens it.
+                    if self.ui.narrow {
+                        self.ui.mobile_panel = Some(MobilePanel::Right);
+                    }
+                }
                 "board.editText" => {
                     if let Some(id) = r.data.get("id").and_then(figcraft_engine::params::id_of)
                         && let Err(e) = figcraft_engine::board::edit_text(&mut self.session, id)
@@ -150,6 +156,11 @@ impl FigApp {
                 }
                 "panel.devMode" => {
                     self.ui.right_tab = if self.ui.right_tab == RightTab::Inspect { RightTab::Design } else { RightTab::Inspect };
+                    // Narrow: opening the sheet keeps the Dev Mode route reachable from the
+                    // Actions palette (Inspect is not a fifth tab; its panel lives in the sheet).
+                    if self.ui.narrow && self.ui.right_tab == RightTab::Inspect {
+                        self.ui.mobile_panel = Some(MobilePanel::Right);
+                    }
                 }
                 "panel.leftSidebar" => {
                     let shown = if self.ui.narrow { self.ui.mobile_panel == Some(MobilePanel::Left) } else { !self.ui.left_collapsed };

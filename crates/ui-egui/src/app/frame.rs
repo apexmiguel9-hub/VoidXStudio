@@ -1,6 +1,6 @@
 use super::{
-    Arc, CJK_CHANGES, FigApp, LEFT_PANEL, MobilePanel, PANEL_DEFAULT, RIGHT_PANEL, RightTab, TOAST_SECS, ToastClock, Value, a11y, cjk, i18n, icons,
-    json, repaint_in, theme,
+    Arc, CJK_CHANGES, FigApp, LEFT_PANEL, PANEL_DEFAULT, RIGHT_PANEL, RightTab, TOAST_SECS, ToastClock, Value, a11y, cjk, i18n, icons, json,
+    repaint_in, theme,
 };
 
 impl FigApp {
@@ -219,32 +219,6 @@ impl FigApp {
             self.ui.right_tab = RightTab::Design;
         }
         !hidden && (!board || self.ui.board_panel)
-    }
-
-    /// A narrow window's two buttons for the side panels (touch-sized); the open one closes again.
-    pub(super) fn mobile_buttons(&mut self, ctx: &egui::Context, at: egui::Pos2) {
-        use a11y::Tip as _;
-        let t = theme::Tokens::get(ctx);
-        egui::Area::new(egui::Id::unique("mobile_panel_buttons")).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
-            for (side, icon, name) in
-                [(MobilePanel::Left, icons::Icon::Layers, i18n::tr("Layers")), (MobilePanel::Right, icons::Icon::Panels, i18n::tr("Design"))]
-            {
-                let open = self.ui.mobile_panel == Some(side);
-                let (r, resp) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::click());
-                let resp = resp.tip(name);
-                let fill = if open { t.accent } else { t.panel };
-                ui.painter().rect(r, 8.0, fill, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
-                icons::paint(ui.painter(), r.shrink(10.0), icon, if open { t.accent_on } else { t.icon });
-                if resp.clicked() {
-                    if side == MobilePanel::Left && !open {
-                        self.ui.open_left_panel();
-                    } else {
-                        self.ui.mobile_panel = if open { None } else { Some(side) };
-                    }
-                }
-                ui.add_space(4.0);
-            }
-        });
     }
 
     /// The way back from a minimized interface by mouse: a small Panels button at the top left of

@@ -1,7 +1,7 @@
 use super::clock::{AUTO_SAVE_RETRY_SECS, AUTO_SAVE_SECS, AUTOSAVE_SECS, CJK_CHANGES, FrameClock, TOAST_SECS, ToastClock, repaint_in};
 use super::open::OPEN_EXTENSIONS;
 use super::services::{DialogFuture, PickFuture, Picked, RepaintWaker, Services};
-use super::state::{LEFT_PANEL, LeftTab, MOBILE_STRIP, MobilePanel, NARROW_WIDTH, PANEL_DEFAULT, RIGHT_PANEL, RightTab, TitleBar, fit_panels};
+use super::state::{LEFT_PANEL, LeftTab, MobilePanel, NARROW_WIDTH, PANEL_DEFAULT, RIGHT_PANEL, RightTab, TitleBar, fit_panels};
 use super::{
     Arc, Done, FigApp, NodeId, OsStr, Path, PathBuf, PendingAck, PendingDialog, Poll, Session, TaskContext, UiState, Value, Waker, a11y, branch_ui,
     canvas, cjk, comments, cursors, dev_compare, dialogs, font_preview, frame_stats, home, home_recents, i18n, icons, import_report, json, layers,
@@ -306,19 +306,20 @@ impl FigApp {
         // [...] Once all objects are deselected, the right panel minimizes again" (Explore the
         // navigation bar and left sidebar). The toolbar stays; Hide UI takes everything.
         let narrow = !hidden && ui.available_width() < NARROW_WIDTH;
-        // A narrow window has no sidebars beside the canvas to take: its panels open from their
-        // buttons as before, and the interface is minimized again once the window is wide.
+        // A narrow window has no sidebars beside the canvas: the bottom navigation (Fase 2) hosts
+        // the panels in a sheet under it, and the interface is minimized again once wide.
         let minimized = !hidden && !narrow && self.session.ds().is_ok_and(|d| d.view.ui_minimized);
         let right_minimized = minimized && self.session.selection().is_empty();
         let mobile = self.ui.mobile_panel.filter(|_| narrow);
         self.ui.narrow = narrow;
-        // A narrow window shows the right panel when its button asks for it, a board's too.
-        let right_open = (self.right_panel_shown(hidden) && !narrow && !right_minimized) || mobile == Some(MobilePanel::Right);
+        // The right panel beside the canvas is a desktop thing; in a narrow window the sheet
+        // hosts it (the bottom navigation, the Dev Mode and Design routes open it there).
+        let right_open = self.right_panel_shown(hidden) && !narrow && !right_minimized;
         // A right-to-left UI language mirrors the window: the "left" rail and panel go on the
         // right, the "right" (Design) panel on the left. Their ids and widths stay as they are.
         let mirrored = self.ui.mirrored;
         let side = |start: bool, id: &'static str| if start != mirrored { egui::Panel::left(id) } else { egui::Panel::right(id) };
-        if !hidden && !minimized && (!narrow || mobile == Some(MobilePanel::Left)) {
+        if !hidden && !minimized && !narrow {
             side(true, "left_rail")
                 .exact_size(layers::RAIL_WIDTH)
                 .resizable(false)
@@ -331,8 +332,8 @@ impl FigApp {
         // The panels are as wide as asked, less in a window too small for them and the canvas.
         let left_open = !hidden && !minimized && if narrow { mobile == Some(MobilePanel::Left) } else { !self.ui.left_collapsed };
         let (left_w, right_w) = if narrow {
-            let w = (ui.available_width() - MOBILE_STRIP).max(0.0);
-            (if left_open { w } else { 0.0 }, w)
+            // The narrow window draws no side panels: the sheet under the canvas hosts them.
+            (0.0, 0.0)
         } else {
             fit_panels(ui.available_width(), left_open.then_some(self.ui.left_width), right_open.then_some(self.ui.right_width))
         };
@@ -344,7 +345,7 @@ impl FigApp {
             let room = ui.available_rect_before_wrap();
             if start != mirrored { (room.min.x + w, 1.0) } else { (room.max.x - w, -1.0) }
         };
-        if left_open {
+        if !narrow && left_open {
             if !narrow {
                 let (x, grows) = edge(ui, true, left_w);
                 edges.push(("left", x, left_w, grows));
@@ -381,24 +382,24 @@ impl FigApp {
                     right::right_panel(self, ui)
                 });
         }
+        // The mobile bottom navigation and its sheet (Fase 2): in a narrow window the panels live
+        // here, under the canvas, and the toolbar keeps its place above it.
+        if narrow && !hidden {
+            crate::mobile_bottom_bar::show(self, ui, &t, rows.max - rows.min);
+        }
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.canvas)).show(ui, |ui| {
             let worker = self.worker.take();
             let mut worker = worker.unwrap_or_else(|| render_worker::Worker::new(ctx.clone()));
             canvas::show(self, ui, &mut worker);
             self.worker = Some(worker);
-            if !hidden && mobile.is_none() {
+            if !hidden {
                 ui.scope_builder(egui::UiBuilder::new().id_salt("toolbar"), |ui| {
                     a11y::container(ui, egui::accesskit::Role::Toolbar, i18n::tr("Tools"));
                     toolbar::show(self, ui);
                 });
             }
         });
-        if narrow {
-            // In the strip beside the open panel; with none open, on the Design panel's side.
-            let at_right = (mobile == Some(MobilePanel::Left)) != mirrored;
-            let x = if at_right { ctx.content_rect().max.x - MOBILE_STRIP + 4.0 } else { ctx.content_rect().min.x + 4.0 };
-            self.mobile_buttons(&ctx, egui::pos2(x, rows.min + 8.0));
-        } else if minimized {
+        if minimized {
             // Where the navigation bar was: on the right in a mirrored window.
             let x = if mirrored { ctx.content_rect().max.x - 40.0 } else { ctx.content_rect().min.x + 8.0 };
             self.expand_button(&ctx, egui::pos2(x, rows.min + 8.0));

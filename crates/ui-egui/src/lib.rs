@@ -184,6 +184,8 @@ mod mirror_tests;
 #[cfg(test)]
 mod missing_fonts_tests;
 #[cfg(test)]
+mod mobile_bottom_bar_tests;
+#[cfg(test)]
 mod mobile_top_bar_tests;
 #[cfg(test)]
 mod naming_tests;
@@ -368,6 +370,7 @@ pub fn knobs_summary() -> String {
 
 mod app;
 mod clock;
+mod mobile_bottom_bar;
 mod mobile_top_bar;
 mod open;
 mod play_share;
@@ -583,8 +586,12 @@ pub struct UiState {
     /// The Rename layers dialog (several layers), while open.
     pub batch_rename: Option<dialogs::BatchRenameUi>,
     pub left_collapsed: bool,
-    /// The side panel open in a narrow window (a phone), where only one shows at a time.
+    /// The panel the bottom sheet shows in a narrow window (a phone), where only one shows at a
+    /// time: `Left` hosts the layers/assets panel, `Right` the design/prototype one. `None`: the
+    /// sheet is closed (the navigation row stays).
     pub mobile_panel: Option<MobilePanel>,
+    /// Where the bottom sheet was last open; the navigation's chevron restores it.
+    pub mobile_prev: Option<MobilePanel>,
     /// The window was narrow (one side panel at a time) at the last frame.
     pub narrow: bool,
     /// The window is mirrored for a right-to-left UI language: the icon rail and the layers panel
@@ -742,6 +749,7 @@ impl Default for UiState {
             batch_rename: None,
             left_collapsed: false,
             mobile_panel: None,
+            mobile_prev: None,
             narrow: false,
             mirrored: false,
             comments: comments::CommentUi::default(),

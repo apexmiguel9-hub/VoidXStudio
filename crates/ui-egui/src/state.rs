@@ -38,10 +38,8 @@ pub const PANEL_DEFAULT: f32 = 240.0;
 /// time over the canvas, opened from two buttons, instead of both beside it.
 pub const NARROW_WIDTH: f32 = 760.0;
 
-/// What an open side panel leaves of a narrow window: the column of panel buttons.
-pub(crate) const MOBILE_STRIP: f32 = 48.0;
-
-/// The side panel a narrow window shows.
+/// The panel a narrow window's bottom sheet shows (Fase 2): `Left` is the layers/assets panel,
+/// `Right` the design/prototype one. Only one shows at a time.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MobilePanel {
     Left,
