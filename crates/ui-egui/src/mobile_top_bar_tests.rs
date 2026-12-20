@@ -120,18 +120,46 @@ fn the_mobile_bar_carries_every_control_at_phone_width() {
     let mut u = phone();
     let name = u.app.session.ds().expect("a document").doc.name.clone();
     let nodes = u.nodes();
-    for label in ["Actions", name.as_str(), "Undo", "Redo", "Delete", "Present", "Share"] {
+    for label in ["Main menu", name.as_str(), "Undo", "Redo", "Delete", "Present", "Share"] {
         assert!(labelled(&nodes, label), "no {label:?} in the mobile bar");
     }
     assert!(!labelled(&nodes, "Home"), "the desktop strip's Home tab is not in the mobile bar");
 }
 
-/// "@" opens the Actions palette, the same one the toolbar's Actions button opens.
+/// The first button opens the MAIN MENU — the rail logo's menu — not the Actions palette, and
+/// with the real content: the catalog's top menus and the "Actions…" row.
 #[test]
-fn the_actions_button_opens_the_palette() {
+fn the_first_button_opens_the_main_menu_not_the_palette() {
     let mut u = phone();
-    u.click_label("Actions");
-    assert!(u.app.ui.palette.is_some(), "the mobile @ toggles the Actions palette");
+    u.click_label("Main menu");
+    assert!(u.app.ui.main_menu, "the mobile button toggles ui.main_menu like the rail logo");
+    assert!(u.app.ui.palette.is_none(), "it is not the Actions palette");
+    let nodes = u.nodes();
+    // Labels unique to the main menu at phone width (the toolbar's own names differ).
+    for label in ["File", "Arrange", "Preferences", "Libraries", "Actions…"] {
+        assert!(nodes.iter().any(|n| n.label().is_some_and(|l| l.trim() == label)), "no {label:?} in the main menu");
+    }
+}
+
+/// The main menu keeps its actions from the mobile bar: a top menu opens its submenu.
+#[test]
+fn the_main_menu_keeps_its_submenus_from_the_mobile_bar() {
+    let mut u = phone();
+    u.click_label("Main menu");
+    u.click_label("File");
+    let nodes = u.nodes();
+    assert!(nodes.iter().any(|n| n.label().is_some_and(|l| l.trim() == "New design file")), "File ▸ New design file (the catalog's) opens");
+}
+
+/// The Actions palette keeps its own way in: the main menu's "Actions…" row opens it and closes
+/// the menu (the toolbar's Actions button and Cmd+K remain the other ways).
+#[test]
+fn actions_stays_reachable_from_the_main_menu() {
+    let mut u = phone();
+    u.click_label("Main menu");
+    u.click_label("Actions…");
+    assert!(u.app.ui.palette.is_some(), "the Actions… row opens the palette");
+    assert!(!u.app.ui.main_menu, "and closes the main menu");
 }
 
 /// The play triangle presents the selection: `proto.present`, the desktop control's command.
@@ -202,5 +230,5 @@ fn the_desktop_strip_keeps_its_home_tab_and_has_no_mobile_bar() {
     let mut u = Ui::new(DESK);
     let nodes = u.nodes();
     assert!(labelled(&nodes, "Home"), "the desktop strip keeps its Home tab");
-    assert!(!labelled(&nodes, "Actions"), "the mobile bar's @ is not in the desktop strip");
+    assert!(!labelled(&nodes, "Main menu"), "the mobile bar's first button is not in the desktop strip");
 }

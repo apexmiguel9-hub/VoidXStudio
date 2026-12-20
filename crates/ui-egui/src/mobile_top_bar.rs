@@ -1,9 +1,11 @@
-//! The mobile top bar for narrow windows, in place of the desktop strip: the Actions palette
-//! ("@"), the document's name and its menu, undo/redo/delete, present and share. Every control is
-//! the desktop's existing one moved, not rebuilt: the history buttons are [`crate::tabs`]' own,
-//! present and share are [`crate::play_share`]' (the right panel's too), the document menu runs
-//! the catalog's document commands through [`crate::menus::invoke`], and "@" toggles the same
-//! palette the toolbar's Actions button opens.
+//! The mobile top bar for narrow windows, in place of the desktop strip: the main menu (the rail
+//! logo's own), the document's name and its menu, undo/redo/delete, present and share. Every
+//! control is the desktop's existing one moved, not rebuilt: the first button toggles the same
+//! `ui.main_menu` the rail logo toggles — [`crate::menus::popups`] draws it, content and closing
+//! rules included, and its "Actions…" row keeps the Actions palette reachable — the history
+//! buttons are [`crate::tabs`]' own, present and share are [`crate::play_share`]' (the right
+//! panel's too), and the document menu runs the catalog's document commands through
+//! [`crate::menus::invoke`].
 
 use egui::{Align2, CornerRadius, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use serde_json::json;
@@ -41,21 +43,24 @@ pub(crate) fn is_narrow(app: &FigApp, ui: &Ui) -> bool {
 pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, t: &Tokens, rect: Rect) {
     let cy = rect.center().y;
     let mut x = rect.min.x + PAD;
-    // "@" — the Actions palette: the toolbar's Actions button moved here, the same toggle and the
-    // same one-shot focus so the soft keyboard does not flicker (MEDIDO en Android, ver
-    // `palette_focus_pending`). The toggle runs before the palette's own dismissal pass, so
-    // pressing "@" while open closes it; no `actions_rect` here — the toolbar owns that rect.
+    // The first button: the MAIN MENU — the same `ui.main_menu` bool the desktop rail's logo
+    // toggles (layers::rail), drawn by `menus::popups` with its own content and closing rules
+    // (outside release / Escape, with the opening-frame grace for batched touch). Not the Actions
+    // palette: that keeps its own ways in (the toolbar's Actions button, Cmd+K, and the "Actions…"
+    // row inside this menu). The button sits above the panel exactly like the logo does, so the
+    // grace covers it.
     let ar = Rect::from_center_size(pos2(x + AT / 2.0, cy), vec2(AT, AT));
-    let aresp = ui.interact(ar, ui.scope_id().with("mobile_actions"), Sense::click()).tip(crate::shortcuts::tip(tr("Actions"), "app.actions"));
-    crate::a11y::menu_button(&aresp, tr("Actions"), app.ui.palette.is_some());
-    let open = app.ui.palette.is_some();
-    if open || aresp.hovered() {
-        ui.painter().rect_filled(ar, CornerRadius::same(5), if open { t.accent } else { t.hover });
+    let mresp = ui.interact(ar, ui.scope_id().with("mobile_menu"), Sense::click()).tip(tr("Main menu"));
+    crate::a11y::menu_button(&mresp, tr("Main menu"), app.ui.main_menu);
+    if app.ui.main_menu || mresp.hovered() {
+        ui.painter().rect_filled(ar, CornerRadius::same(5), t.hover);
     }
-    icons::paint(ui.painter(), Rect::from_center_size(ar.center(), Vec2::splat(BAR_ICON)), Icon::Actions, if open { t.accent_on } else { t.icon });
-    if aresp.clicked() {
-        crate::menus::toggle_palette(&mut app.ui);
-        app.ui.palette_focus_pending = true;
+    icons::paint(ui.painter(), Rect::from_center_size(ar.center(), Vec2::splat(BAR_ICON)), Icon::Logo, t.icon);
+    if mresp.clicked() {
+        app.ui.main_menu = !app.ui.main_menu;
+    }
+    if app.ui.main_menu {
+        crate::a11y::popup(&mut app.ui.nav, mresp.id, crate::menus::main_menu_id());
     }
     x += AT + GAP;
     // The right-hand group sizes first: history, play, share and the strip's end padding.
