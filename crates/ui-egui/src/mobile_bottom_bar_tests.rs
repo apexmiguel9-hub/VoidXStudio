@@ -6,7 +6,7 @@
 //! labels); panel content is recognised by labels unique to each panel ("Pages" in the layers
 //! panel, the "Zoom" combo in the right panel).
 
-use egui::accesskit::Node;
+use egui::accesskit::{Node, Role};
 use egui::{Event, PointerButton, Pos2, RawInput, Rect, ViewportId, pos2, vec2};
 use figcraft_doc::NodeId;
 use figcraft_engine::Session;
@@ -72,6 +72,17 @@ impl Ui {
     fn has_prefix(&mut self, prefix: &str) -> bool {
         self.nodes().iter().any(|n| n.label().is_some_and(|l| l.trim().starts_with(prefix)))
     }
+
+    /// How many nodes carry exactly `label`.
+    fn count(&mut self, label: &str) -> usize {
+        self.nodes().iter().filter(|n| n.label().is_some_and(|l| l.trim() == label)).count()
+    }
+
+    /// A pane-region node named `label` — the sheet's a11y region marks which panel it hosts.
+    /// The navigation's own tabs are `Role::Tab`, so this cannot match them.
+    fn has_pane(&mut self, label: &str) -> bool {
+        self.nodes().iter().any(|n| n.role() == Role::Pane && n.label().is_some_and(|l| l.trim() == label))
+    }
 }
 
 /// The navigation row's top edge: the window minus the top strip minus the whole bottom bar.
@@ -126,20 +137,24 @@ fn assets_destination_switches_to_the_assets_panel() {
     assert!(u.has_prefix("Move"), "the toolbar stays visible");
 }
 
-/// Design and Prototype open the real right panel (its zoom menu marks it), toolbar visible.
+/// Design and Prototype open the real right panel; its duplicated chrome (zoom menu, Share,
+/// play) is hidden on narrow — the top bar and the bottom navigation own those roles (Fase 2.1).
 #[test]
 fn design_and_prototype_destinations_open_the_right_panel() {
     let mut u = Ui::new(PHONE);
     u.click(dest(PHONE, 2));
     assert_eq!(u.app.ui.right_tab, crate::RightTab::Design);
     assert_eq!(u.app.ui.mobile_panel, Some(MobilePanel::Right));
-    assert!(u.has("Zoom"), "the right panel's zoom menu marks it as open");
+    assert!(u.has_pane("Design"), "the right panel's region is in the sheet");
+    assert!(!u.has("Zoom"), "the duplicated zoom menu is hidden on narrow (Fase 3's pill brings it back)");
+    assert_eq!(u.count("Share"), 1, "the panel's duplicate Share is hidden; the top bar's remains");
+    assert_eq!(u.count("Present"), 1, "the panel's duplicate play is hidden; the top bar's remains");
     assert!(!u.has("Pages"));
     assert!(u.has_prefix("Move"), "the toolbar is NOT hidden by the sheet");
     u.click(dest(PHONE, 3));
     assert_eq!(u.app.ui.right_tab, crate::RightTab::Prototype);
     assert_eq!(u.app.ui.mobile_panel, Some(MobilePanel::Right));
-    assert!(u.has("Zoom"));
+    assert!(u.has_pane("Prototype"), "the region follows the right tab");
 }
 
 /// Selecting the open destination closes the sheet and remembers it; the chevron collapses and
@@ -161,7 +176,7 @@ fn the_open_destination_and_the_chevron_close_and_restore_the_sheet() {
     assert_eq!(u.app.ui.mobile_prev, Some(MobilePanel::Right));
     u.click(chevron(PHONE));
     assert_eq!(u.app.ui.mobile_panel, Some(MobilePanel::Right));
-    assert!(u.has("Zoom"), "the restored right panel is drawn");
+    assert!(u.has_pane("Design"), "the restored right panel is drawn");
 }
 
 /// Switching destinations never touches the engine's selection.
@@ -203,6 +218,7 @@ fn desktop_keeps_its_side_panels_and_has_no_bottom_navigation() {
     let nodes = u.nodes();
     assert!(nodes.iter().any(|n| n.label().is_some_and(|l| l.trim() == "Variables")), "the rail keeps its Variables button");
     assert!(nodes.iter().any(|n| n.label().is_some_and(|l| l.trim() == "Pages")), "the desktop left panel is drawn");
+    assert!(nodes.iter().any(|n| n.label().is_some_and(|l| l.trim() == "Zoom")), "the desktop right panel keeps its zoom menu");
     // The band the navigation row would occupy (the bottom NAV_H points). The desktop toolbar's
     // mode switcher ("Design"/"Prototype" at y≈848) stays above it; the nav tabs would start at
     // y≈856 — a 2 pt margin each side, deterministic from the layout constants.
@@ -213,4 +229,27 @@ fn desktop_keeps_its_side_panels_and_has_no_bottom_navigation() {
             "no bottom navigation {label:?} at desktop width"
         );
     }
+}
+
+/// The phone's Pages chip starts collapsed so the layers tree keeps the sheet's room, and opens
+/// the list on tap; desktop keeps its own header and default (Fase 2.1).
+#[test]
+fn the_pages_chip_is_collapsed_by_default_and_opens_on_tap() {
+    let mut u = Ui::new(PHONE);
+    u.click(dest(PHONE, 0));
+    assert!(!u.app.ui.pages_narrow_open, "Pages starts collapsed on the phone");
+    u.click_label("Pages");
+    assert!(u.app.ui.pages_narrow_open, "the chip opens the pages list");
+}
+
+/// The document menu's Rename routes through `open_left_panel`: the sheet opens on Layers with
+/// the compact rename row armed — the flow the hidden desktop header used to host (Fase 2.1).
+#[test]
+fn the_document_menu_rename_opens_the_sheet_with_its_row() {
+    let mut u = Ui::new(PHONE);
+    let name = u.app.session.ds().expect("a document").doc.name.clone();
+    u.click_label(&name);
+    u.click_label("Rename");
+    assert_eq!(u.app.ui.mobile_panel, Some(MobilePanel::Left), "open_left_panel routes the rename to the sheet");
+    assert!(u.app.ui.rename_file, "the compact rename row is armed");
 }

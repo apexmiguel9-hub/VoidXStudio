@@ -148,31 +148,42 @@ pub fn left_panel(app: &mut FigApp, ui: &mut Ui) {
     }
     let t = Tokens::get(ui.ctx());
     let full = ui.max_rect();
-    // Header: file name (or "Assets") + drafts + collapse.
-    let (head, _) = ui.allocate_exact_size(vec2(full.width(), 64.0), Sense::hover());
-    if app.ui.left_tab == LeftTab::Assets {
-        ui.painter().text(pos2(head.min.x + 16.0, head.min.y + 24.0), Align2::LEFT_CENTER, tr("Assets"), semibold(13.0), t.text);
-    } else {
-        let name = app.session.doc().map(|d| d.name.clone()).unwrap_or_default();
-        let nr = Rect::from_min_max(pos2(head.min.x + 14.0, head.min.y + 14.0), pos2(head.max.x - 48.0, head.min.y + 34.0));
-        let start = std::mem::take(&mut app.ui.rename_file);
-        if let (Some(new), _) = crate::widgets::rename_field(ui, Id::unique("filename"), &name, nr, semibold(13.0), start) {
-            app.run("file.rename", json!({"name": new}));
+    // Header: file name (or "Assets") + drafts + collapse. On the phone the top bar already shows
+    // the open document and the bottom navigation which panel is up, so the header collapses to
+    // just the rename row while the document menu's Rename has it armed (the flow must have
+    // somewhere to land); Minimize does nothing in a narrow window anyway (Fase 2.1).
+    let narrow = app.ui.narrow;
+    if !narrow || app.ui.rename_file {
+        let head_h = if narrow { 40.0 } else { 64.0 };
+        let (head, _) = ui.allocate_exact_size(vec2(full.width(), head_h), Sense::hover());
+        if !narrow && app.ui.left_tab == LeftTab::Assets {
+            ui.painter().text(pos2(head.min.x + 16.0, head.min.y + 24.0), Align2::LEFT_CENTER, tr("Assets"), semibold(13.0), t.text);
+        } else {
+            let name = app.session.doc().map(|d| d.name.clone()).unwrap_or_default();
+            let nr = Rect::from_min_max(pos2(head.min.x + 14.0, head.min.y + 14.0), pos2(head.max.x - 48.0, head.min.y + 34.0));
+            let start = std::mem::take(&mut app.ui.rename_file);
+            if let (Some(new), _) = crate::widgets::rename_field(ui, Id::unique("filename"), &name, nr, semibold(13.0), start) {
+                app.run("file.rename", json!({"name": new}));
+            }
+            if !narrow {
+                ui.painter().text(pos2(head.min.x + 16.0, head.min.y + 46.0), Align2::LEFT_CENTER, tr("Drafts"), regular(11.0), t.text_secondary);
+            }
         }
-        ui.painter().text(pos2(head.min.x + 16.0, head.min.y + 46.0), Align2::LEFT_CENTER, tr("Drafts"), regular(11.0), t.text_secondary);
+        if !narrow {
+            let hr = Rect::from_center_size(pos2(head.max.x - 24.0, head.min.y + 24.0), vec2(24.0, 24.0));
+            // Minimize, by the file name: "click Minimize next to the file name to collapse the
+            // navigation bar, left sidebar, and right sidebar" (Explore the navigation bar and left sidebar).
+            let hresp = ui.interact(hr, ui.scope_id().with("hideui"), Sense::click()).tip(tr("Minimize"));
+            if hresp.hovered() {
+                ui.painter().rect_filled(hr, CornerRadius::same(5), t.hover);
+            }
+            icons::paint(ui.painter(), hr.shrink(5.0), Icon::Panels, t.icon);
+            if hresp.clicked() {
+                app.run("view.minimize", json!({}));
+            }
+        }
+        ui.painter().line_segment([head.left_bottom(), head.right_bottom()], Stroke::new(1.0, t.border));
     }
-    let hr = Rect::from_center_size(pos2(head.max.x - 24.0, head.min.y + 24.0), vec2(24.0, 24.0));
-    // Minimize, by the file name: "click Minimize next to the file name to collapse the
-    // navigation bar, left sidebar, and right sidebar" (Explore the navigation bar and left sidebar).
-    let hresp = ui.interact(hr, ui.scope_id().with("hideui"), Sense::click()).tip(tr("Minimize"));
-    if hresp.hovered() {
-        ui.painter().rect_filled(hr, CornerRadius::same(5), t.hover);
-    }
-    icons::paint(ui.painter(), hr.shrink(5.0), Icon::Panels, t.icon);
-    if hresp.clicked() {
-        app.run("view.minimize", json!({}));
-    }
-    ui.painter().line_segment([head.left_bottom(), head.right_bottom()], Stroke::new(1.0, t.border));
     match app.ui.left_tab {
         LeftTab::File => {
             pages(app, ui);
@@ -192,12 +203,22 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
         app.ui.rename_page = None;
     }
     let w = ui.available_width();
-    let (hr, _) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
-    let tresp = ui.interact(Rect::from_min_size(hr.min, vec2(w - 40.0, 40.0)), ui.scope_id().with("pages_toggle"), Sense::click());
-    a11y::toggle(&tresp, tr("Pages"), app.ui.pages_open);
+    // On the phone the header collapses to a 28 pt chip, closed by default (`pages_narrow_open`),
+    // so the layers tree keeps the sheet's room; desktop keeps its 40 pt header and its own
+    // default (Fase 2.1). The search and add buttons ride the same row either way.
+    let narrow = app.ui.narrow;
+    let open = if narrow { app.ui.pages_narrow_open } else { app.ui.pages_open };
+    let hdr_h = if narrow { 28.0 } else { 40.0 };
+    let (hr, _) = ui.allocate_exact_size(vec2(w, hdr_h), Sense::hover());
+    let tresp = ui.interact(Rect::from_min_size(hr.min, vec2(w - 40.0, hdr_h)), ui.scope_id().with("pages_toggle"), Sense::click());
+    a11y::toggle(&tresp, tr("Pages"), open);
     ui.painter().text(pos2(hr.min.x + 16.0, hr.center().y), Align2::LEFT_CENTER, tr("Pages"), semibold(11.0), t.text);
     if tresp.clicked() {
-        app.ui.pages_open = !app.ui.pages_open;
+        if narrow {
+            app.ui.pages_narrow_open = !app.ui.pages_narrow_open;
+        } else {
+            app.ui.pages_open = !app.ui.pages_open;
+        }
     }
     let sr = Rect::from_center_size(pos2(hr.max.x - 50.0, hr.center().y), vec2(24.0, 24.0));
     let sresp = ui.interact(sr, ui.scope_id().with("lsearch"), Sense::click()).tip(tr("Search pages"));
@@ -210,7 +231,11 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
         app.ui.page_search = !app.ui.page_search;
         app.ui.page_filter.clear();
         if app.ui.page_search {
-            app.ui.pages_open = true;
+            if narrow {
+                app.ui.pages_narrow_open = true;
+            } else {
+                app.ui.pages_open = true;
+            }
         }
     }
     let ar = Rect::from_center_size(pos2(hr.max.x - 22.0, hr.center().y), vec2(24.0, 24.0));
@@ -225,7 +250,7 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
             app.run("page.add", json!({}));
         }
     }
-    if !app.ui.pages_open {
+    if !open {
         return;
     }
     if app.ui.page_search {
@@ -380,10 +405,17 @@ fn pages(app: &mut FigApp, ui: &mut Ui) {
 }
 
 /// The Pages list has the keyboard: a page row (or the add-page button) of the open file was
-/// clicked last, and the list is still on screen.
+/// clicked last, and the list is still on screen. On screen means desktop's own visibility, or —
+/// on the phone — the Layers sheet open with its chip expanded (Fase 2.1): otherwise `edit.delete`
+/// would delete a page the user cannot even see.
 pub(crate) fn pages_have_keyboard(app: &FigApp) -> bool {
     let Ok(ds) = app.session.ds() else { return false };
-    app.ui.pages_focus == Some(ds.uid) && app.ui.pages_open && !app.ui.left_collapsed && !ds.view.ui_hidden && app.ui.left_tab == LeftTab::File
+    let on_screen = if app.ui.narrow {
+        app.ui.mobile_panel == Some(crate::MobilePanel::Left) && app.ui.pages_narrow_open
+    } else {
+        app.ui.pages_open && !app.ui.left_collapsed
+    };
+    app.ui.pages_focus == Some(ds.uid) && on_screen && !ds.view.ui_hidden && app.ui.left_tab == LeftTab::File
 }
 
 /// Delete `page` (no confirmation: Undo brings it back) and say so.

@@ -182,7 +182,12 @@ pub fn invoke(app: &mut FigApp, id: &str) {
         "page.select" => {
             app.ui.left_tab = crate::LeftTab::File;
             app.ui.open_left_panel();
-            app.ui.pages_open = true;
+            // The phone's Pages chip is the narrow list's own gate (Fase 2.1).
+            if app.ui.narrow {
+                app.ui.pages_narrow_open = true;
+            } else {
+                app.ui.pages_open = true;
+            }
         }
         // From a menu the link is pasted into the Join dialog (`collab.join {link}` joins directly).
         "collab.join" => crate::live::open_join(app, ""),

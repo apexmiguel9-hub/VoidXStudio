@@ -432,6 +432,9 @@ pub struct UiState {
     pub last_right_tab: RightTab,
     pub left_tab: LeftTab,
     pub pages_open: bool,
+    /// The phone's Pages chip (Fase 2.1): collapsed by default so the layers tree keeps the
+    /// sheet's room. Desktop uses `pages_open` and never reads this.
+    pub pages_narrow_open: bool,
     /// Pages panel search: open, and the case-insensitive name filter.
     pub page_search: bool,
     pub page_filter: String,
@@ -665,6 +668,7 @@ impl Default for UiState {
             last_right_tab: RightTab::Design,
             left_tab: LeftTab::File,
             pages_open: true,
+            pages_narrow_open: false,
             page_search: false,
             page_filter: String::new(),
             pages_height: None,

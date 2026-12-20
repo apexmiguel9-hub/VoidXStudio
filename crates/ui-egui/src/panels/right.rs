@@ -122,6 +122,36 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
     // On the side facing the canvas (its right in a mirrored window).
     let x = if app.ui.mirrored { edge.max.x } else { edge.min.x };
     ui.painter().vline(x, edge.y_range(), Stroke::new(1.0, t.border));
+    // The top bar (people/play/share) and the tabs row (Design/Prototype/zoom) are desktop
+    // chrome: the mobile top bar owns play/share and the bottom navigation owns the tabs, so a
+    // narrow window gives that 88 pt to the panel's body (Fase 2.1). The phone's zoom control
+    // comes with the mobile zoom pill (Fase 3).
+    if !app.ui.narrow {
+        right_chrome(app, ui, t);
+    }
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+        if app.session.tool.tool == figcraft_engine::ToolId::Comment {
+            crate::comments::panel(app, ui);
+            ui.add_space(80.0);
+            return;
+        }
+        match app.ui.right_tab {
+            // The Frame tool shows the frame presets.
+            RightTab::Design if app.session.tool.tool == figcraft_engine::ToolId::Frame => crate::frame_presets::panel(app, ui),
+            RightTab::Design => design(app, ui),
+            RightTab::Prototype => crate::proto_panel::prototype(app, ui),
+            RightTab::Inspect => inspect(app, ui),
+        }
+        ui.add_space(80.0);
+        a11y::scroll_focus(&mut app.ui.nav, ui);
+    });
+}
+
+/// The right panel's desktop chrome — the top bar (people/play/share) and the tabs row
+/// (Design/Prototype/zoom) — moved verbatim from [`right_panel`]. The narrow window's sheet
+/// skips it: the mobile top bar owns play/share, the bottom navigation owns the tabs (Fase 2.1).
+fn right_chrome(app: &mut FigApp, ui: &mut Ui, t: Tokens) {
     let w = ui.available_width();
     // Top bar: people (you and the others in a live session), present, share. Present and share
     // are the mobile top bar's too (`crate::play_share`): one implementation, two placements.
@@ -207,23 +237,6 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
         }
     });
     ui.painter().line_segment([tabs.left_bottom(), tabs.right_bottom()], Stroke::new(1.0, t.border));
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-        if app.session.tool.tool == figcraft_engine::ToolId::Comment {
-            crate::comments::panel(app, ui);
-            ui.add_space(80.0);
-            return;
-        }
-        match app.ui.right_tab {
-            // The Frame tool shows the frame presets.
-            RightTab::Design if app.session.tool.tool == figcraft_engine::ToolId::Frame => crate::frame_presets::panel(app, ui),
-            RightTab::Design => design(app, ui),
-            RightTab::Prototype => crate::proto_panel::prototype(app, ui),
-            RightTab::Inspect => inspect(app, ui),
-        }
-        ui.add_space(80.0);
-        a11y::scroll_focus(&mut app.ui.nav, ui);
-    });
 }
 
 fn design(app: &mut FigApp, ui: &mut Ui) {
