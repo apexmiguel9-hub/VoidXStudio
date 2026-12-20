@@ -9,6 +9,7 @@ use egui::{Align2, CornerRadius, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::FigApp;
 use crate::a11y;
+use crate::a11y::Tip;
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::theme::{Tokens, regular};
@@ -49,7 +50,7 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, t: &Tokens, avail_h: f32) {
                         a11y::region(&mut app.ui.nav, ui, a11y::Region::Layers, egui::accesskit::Role::Pane, tr("Layers"));
                         crate::layers::left_panel(app, ui);
                     } else {
-                        let label = crate::right_tab_label(app.ui.right_tab);
+                        let label = crate::app::right_tab_label(app.ui.right_tab);
                         a11y::region(&mut app.ui.nav, ui, a11y::Region::Properties, egui::accesskit::Role::Pane, label);
                         crate::right::right_panel(app, ui);
                     }

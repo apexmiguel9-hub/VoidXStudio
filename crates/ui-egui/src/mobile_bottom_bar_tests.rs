@@ -60,7 +60,7 @@ impl Ui {
 
     fn nodes(&mut self) -> Vec<Node> {
         self.ctx.enable_accesskit();
-        let mut out = self.frame(vec![]);
+        let out = self.frame(vec![]);
         out.platform_output.accesskit_update.expect("an AccessKit update").nodes.into_iter().map(|(_, n)| n).collect()
     }
 
@@ -203,7 +203,7 @@ fn desktop_keeps_its_side_panels_and_has_no_bottom_navigation() {
     let nodes = u.nodes();
     assert!(nodes.iter().any(|n| n.label().is_some_and(|l| l.trim() == "Variables")), "the rail keeps its Variables button");
     assert!(nodes.iter().any(|n| n.label().is_some_and(|l| l.trim() == "Pages")), "the desktop left panel is drawn");
-    let in_bottom = |n: &Node| n.bounds().is_some_and(|b| f64::from(b.y0) > DESK.y - 60.0);
+    let in_bottom = |n: &Node| n.bounds().is_some_and(|b| b.y0 > f64::from(DESK.y) - 60.0);
     for label in ["Layers", "Assets", "Design", "Prototype"] {
         assert!(
             !nodes.iter().any(|n| in_bottom(n) && n.label().is_some_and(|l| l.trim() == label)),
