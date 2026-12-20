@@ -184,6 +184,8 @@ mod mirror_tests;
 #[cfg(test)]
 mod missing_fonts_tests;
 #[cfg(test)]
+mod mobile_top_bar_tests;
+#[cfg(test)]
 mod naming_tests;
 #[cfg(test)]
 mod online_tests;
@@ -366,7 +368,9 @@ pub fn knobs_summary() -> String {
 
 mod app;
 mod clock;
+mod mobile_top_bar;
 mod open;
+mod play_share;
 mod selection_cache;
 mod services;
 mod state;

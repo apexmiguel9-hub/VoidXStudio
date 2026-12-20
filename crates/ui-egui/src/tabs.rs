@@ -107,9 +107,10 @@ fn tab_drop_position(visible: &[(usize, Rect)], from: usize, pointer_x: f32) -> 
     }
 }
 
-/// Undo / redo buttons, always in reach: on Android the Edit menu is two taps away from the
-/// canvas (the main menu and then Edit), which is too much for the action used all the time.
-fn history_buttons(app: &mut FigApp, ui: &mut Ui, t: &Tokens, x: f32, rect: Rect) {
+/// Undo / redo / delete buttons, always in reach: on Android the Edit menu is two taps away from
+/// the canvas (the main menu and then Edit), which is too much for the action used all the time.
+/// The mobile top bar ([`crate::mobile_top_bar`]) places the same buttons, not a copy of them.
+pub(crate) fn history_buttons(app: &mut FigApp, ui: &mut Ui, t: &Tokens, x: f32, rect: Rect) {
     let history = app.session.ds().map(|d| (d.history.undo.len(), d.history.redo.len())).unwrap_or((0, 0));
     let can_delete = !app.session.selection().is_empty();
     for (i, (icon, enabled, label, command)) in [
@@ -133,192 +134,203 @@ fn history_buttons(app: &mut FigApp, ui: &mut Ui, t: &Tokens, x: f32, rect: Rect
     }
 }
 
-/// Draw the top tab bar: Home, document and presenter tabs, new-tab and window controls,
+/// Draw the top tab bar: on a narrow window the mobile top bar ([`crate::mobile_top_bar`]);
+/// otherwise the desktop strip — Home, document and presenter tabs, new-tab and window controls,
 /// open/close/reorder animation and tab closing, pausing the presenter when going Home.
 pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     egui::Panel::top("tab_bar").exact_size(HEIGHT).frame(egui::Frame::NONE.fill(t.tab_bar)).show(ui, |ui| {
         let rect = ui.max_rect();
-        let buttons_w = if app.ui.title_bar == TitleBar::Custom { window_buttons(app, ui, rect) } else { 0.0 };
-        let mut x = rect.min.x + if app.ui.title_bar == TitleBar::Inset { 76.0 } else { 8.0 };
-        x += home_tab(app, ui, &t, x, rect);
-        ui.painter().line_segment([pos2(x, rect.min.y), pos2(x, rect.max.y)], Stroke::new(1.0, t.border));
-        // Undo / redo, always in reach: on Android the Edit menu is two taps away from the canvas
-        // (the main menu and then Edit), which is too much for the action used all the time.
-        // En escritorio upstream no estan: moverían las pestañas y romperían la posición
-        // que los tests de escritorio dan por supuesta, así que solo en Android.
-        if cfg!(target_os = "android") {
-            history_buttons(app, ui, &t, x, rect);
-            x += 96.0;
-            ui.painter().line_segment([pos2(x, rect.min.y), pos2(x, rect.max.y)], Stroke::new(1.0, t.border));
-        }
-        let document_tabs: Vec<usize> = app.session.docs.iter().enumerate().filter_map(|(i, d)| app.shows(d.uid).then_some(i)).collect();
-        let now = ui.input(|input| input.time);
-        let motion_id = ui.scope_id().with("tab_motion");
-        let current_uids = document_tabs.iter().filter_map(|&i| app.session.docs.get(i).map(|d| d.uid));
-        let reduce_motion = app.reduce_motion();
-        // Cloning `opening` is free while nothing animates (an empty Vec).
-        let opening = ui.ctx().data_mut(|data| {
-            let motion = data.get_temp_mut_or_default::<TabMotion>(motion_id);
-            motion.begin_frame(current_uids, now, reduce_motion);
-            motion.opening.clone()
-        });
-        let preferred: Vec<f32> = document_tabs.iter().map(|&i| preferred_width(app, i)).collect();
-        // Leave the new-tab button, theme toggle, window controls and a draggable gap free.
-        let room = (rect.max.x - buttons_w - 70.0 - x - 34.0).max(0.0);
-        let present_pref: Vec<f32> = app.ui.presents.iter().map(present_tab_width).collect();
-        let present_on = app.ui.present.as_ref().and(app.ui.present_active);
-        let active_present = present_on.and_then(|id| app.ui.presents.iter().position(|p| p.id == id));
-        let present_layout = tab_layout(&present_pref, present_room(room, &present_pref, !document_tabs.is_empty()), active_present);
-        let present_used = present_layout.widths.iter().sum::<f32>() + if present_layout.overflow { OVERFLOW_WIDTH } else { 0.0 };
-        let available = (room - present_used).max(0.0);
-        let active_tab = document_tabs.iter().position(|&i| i == app.session.active);
-        let layout = tab_layout(&preferred, available, active_tab);
-        let mut tab_rects = Vec::with_capacity(layout.widths.len());
-        let mut tab_x = x;
-        for &width in &layout.widths {
-            tab_rects.push(Rect::from_min_size(pos2(tab_x, rect.min.y), vec2(width, HEIGHT)));
-            tab_x += width;
-        }
-        let mut switch = None;
-        let mut close = None;
-        // A tab dragged off the strip, or "Open in new window", moves to a window of its own.
-        let mut detach = None;
-        let mut dragging = None;
-        let mut dropped = None;
-        let several = !ui.ctx().embed_viewports();
-        for (slot, &w) in layout.widths.iter().enumerate() {
-            let i = document_tabs[layout.first + slot];
-            let d = &app.session.docs[i];
-            let active = i == app.session.active && !app.ui.home && app.ui.present.is_none();
-            let name = &d.doc.name;
-            // In a live session: a mark after the name says whether others get in.
-            let live = live_mark(app, d.uid);
-            let lost = live_lost(app, d.uid);
-            let dirty = d.is_dirty();
-            let r = tab_rects[slot];
-            let body_r = Rect::from_min_max(r.min, pos2(r.max.x - 32.0, r.max.y));
-            let close_r = Rect::from_min_max(body_r.right_top(), r.max);
-            let resp = ui.interact(body_r, ui.scope_id().with(("tab", d.uid)), Sense::click_and_drag());
-            let cresp = ui.interact(close_r, ui.scope_id().with(("tabclose", d.uid)), Sense::click()).tip(tr("Close tab"));
-            match tab_gesture(ui, &resp, rect, several) {
-                Some(TabGesture::Detach(p)) => detach = Some((i, Some(p))),
-                Some(TabGesture::Drop(x)) => dropped = Some((i, x)),
-                Some(TabGesture::Drag(p)) => dragging = Some((i, p)),
-                None => {}
-            }
-            if several {
-                // The tab strip's own menu takes the theme like its overflow menus (the in-app
-                // menus stay dark, #843): its rows read on the white popup of the light theme.
-                crate::right::context_popup(&resp).show(|ui| {
-                    if crate::right::menu_item(ui, tr("Open in new window"), "") {
-                        detach = Some((i, None));
-                        ui.close();
-                    }
-                });
-            }
-            let label = if lost { trf("{name}, disconnected from its live session", &[("name", name)]) } else { tab_label(name, live) };
-            let resp = if live.is_some() || lost { resp.on_hover_text(&label) } else { resp };
-            crate::a11y::tab(&resp, &label, active);
-            let progress = open_progress(&opening, d.uid, now);
-            let tab = TabPaint {
-                name,
-                kind: d.doc.kind,
-                rects: [r, close_r],
-                width: w,
-                state: [active, resp.hovered(), cresp.hovered(), dirty],
-                live,
-                lost,
-                progress,
-            };
-            paint_tab(ui, &t, &tab);
-            if cresp.clicked() {
-                close = Some(i);
-            }
-            if resp.clicked() && close.is_none() {
-                switch = Some(i);
-            }
-            if resp.middle_clicked() {
-                close = Some(i);
-            }
-            x += w;
-            ui.painter().line_segment([pos2(x, rect.min.y + 10.0), pos2(x, rect.max.y - 10.0)], Stroke::new(1.0, t.border));
-        }
-        let visible: Vec<(usize, Rect)> = tab_rects.iter().copied().enumerate().map(|(slot, r)| (document_tabs[layout.first + slot], r)).collect();
-        if let Some((from, p)) = dragging
-            && (rect.min.y - 12.0..=rect.max.y + 12.0).contains(&p.y)
-            && let Some((_, at)) = tab_drop_position(&visible, from, p.x)
-        {
-            ui.painter().line_segment([pos2(at, rect.min.y + 5.0), pos2(at, rect.max.y - 5.0)], Stroke::new(3.0, crate::theme::ACCENT));
-        }
-        let reorder = dropped.and_then(|(from, at)| tab_drop_position(&visible, from, at).map(|(to, _)| (from, to)));
-        if layout.overflow {
-            let resp = overflow_button(ui, &t, pos2(x, rect.min.y), "tab_overflow", tr("Open files"));
-            switch = doc_overflow_menu(app, &resp, &document_tabs).or(switch);
-            x += OVERFLOW_WIDTH;
-        }
-        // Presentations live in their own tabs. Switching back to the design keeps the player
-        // state (current screen, navigation history and scroll position) for the return trip.
-        let mut to_present = None;
-        let mut close_present_tab = None;
-        for (tab, &w) in app.ui.presents.iter().skip(present_layout.first).zip(&present_layout.widths) {
-            let active = present_on == Some(tab.id);
-            let (clicked, closed) = present_tab(ui, &t, tab, Rect::from_min_size(pos2(x, rect.min.y), vec2(w, HEIGHT)), active);
-            if clicked && !active {
-                to_present = Some(tab.id);
-            }
-            if closed {
-                close_present_tab = Some(tab.id);
-            }
-            x += w;
-            ui.painter().line_segment([pos2(x, rect.min.y + 10.0), pos2(x, rect.max.y - 10.0)], Stroke::new(1.0, t.border));
-        }
-        if present_layout.overflow {
-            let resp = overflow_button(ui, &t, pos2(x, rect.min.y), "present_overflow", tr("Open presentations"));
-            to_present = present_overflow_menu(app, &resp, present_on).or(to_present);
-            x += OVERFLOW_WIDTH;
-        }
-        // New tab.
-        let nr = Rect::from_center_size(pos2(x + 22.0, rect.center().y), Vec2::splat(BAR_BUTTON));
-        let nresp = ui.interact(nr, ui.scope_id().with("newtab"), Sense::click()).tip(crate::shortcuts::tip(tr("New design file"), "file.new"));
-        if nresp.hovered() {
-            ui.painter().rect_filled(nr, CornerRadius::same(5), t.hover);
-        }
-        icons::paint(ui.painter(), Rect::from_center_size(nr.center(), Vec2::splat(BAR_ICON)), Icon::Plus, t.icon);
-        if nresp.clicked() {
-            pause_present(app);
-            app.run("file.new", json!({}));
-            app.ui.home = false;
-        }
-        let theme_r = theme_toggle(app, ui, &t, rect, buttons_w);
-        if app.ui.title_bar != TitleBar::Native {
-            drag_free_space(ui, rect, nr.max.x, theme_r.min.x);
-        }
-        if let Some(i) = switch {
-            pause_present(app);
-            app.run("doc.switch", json!({"index": i}));
-            app.ui.home = false;
-        }
-        if let Some(id) = close_present_tab {
-            close_present(app, id);
-        } else if let Some(id) = to_present {
-            show_present(app, id);
-        }
-        if let Some((i, at)) = detach {
-            detach_tab(app, ui, i, at);
-        }
-        if let Some((from, to)) = reorder
-            && from != to
-        {
-            app.run("file.moveTab", json!({"from": from, "to": to}));
-        }
-        if let Some(i) = close {
-            close_tab(app, ui, i);
-        }
-        if !opening.is_empty() {
-            ui.ctx().request_repaint();
+        if crate::mobile_top_bar::is_narrow(app, ui) {
+            crate::mobile_top_bar::show(app, ui, &t, rect);
+        } else {
+            desktop_strip(app, ui, t, rect);
         }
     });
+}
+
+/// The desktop strip's content, moved verbatim from [`tab_bar`]: the narrow gate wraps it, so the
+/// desktop geometry stays byte-identical. `t` is owned so the body's `&t` calls are unchanged.
+fn desktop_strip(app: &mut FigApp, ui: &mut Ui, t: Tokens, rect: Rect) {
+    let buttons_w = if app.ui.title_bar == TitleBar::Custom { window_buttons(app, ui, rect) } else { 0.0 };
+    let mut x = rect.min.x + if app.ui.title_bar == TitleBar::Inset { 76.0 } else { 8.0 };
+    x += home_tab(app, ui, &t, x, rect);
+    ui.painter().line_segment([pos2(x, rect.min.y), pos2(x, rect.max.y)], Stroke::new(1.0, t.border));
+    // Undo / redo, always in reach: on Android the Edit menu is two taps away from the canvas
+    // (the main menu and then Edit), which is too much for the action used all the time.
+    // En escritorio upstream no estan: moverían las pestañas y romperían la posición
+    // que los tests de escritorio dan por supuesta, así que solo en Android.
+    if cfg!(target_os = "android") {
+        history_buttons(app, ui, &t, x, rect);
+        x += 96.0;
+        ui.painter().line_segment([pos2(x, rect.min.y), pos2(x, rect.max.y)], Stroke::new(1.0, t.border));
+    }
+    let document_tabs: Vec<usize> = app.session.docs.iter().enumerate().filter_map(|(i, d)| app.shows(d.uid).then_some(i)).collect();
+    let now = ui.input(|input| input.time);
+    let motion_id = ui.scope_id().with("tab_motion");
+    let current_uids = document_tabs.iter().filter_map(|&i| app.session.docs.get(i).map(|d| d.uid));
+    let reduce_motion = app.reduce_motion();
+    // Cloning `opening` is free while nothing animates (an empty Vec).
+    let opening = ui.ctx().data_mut(|data| {
+        let motion = data.get_temp_mut_or_default::<TabMotion>(motion_id);
+        motion.begin_frame(current_uids, now, reduce_motion);
+        motion.opening.clone()
+    });
+    let preferred: Vec<f32> = document_tabs.iter().map(|&i| preferred_width(app, i)).collect();
+    // Leave the new-tab button, theme toggle, window controls and a draggable gap free.
+    let room = (rect.max.x - buttons_w - 70.0 - x - 34.0).max(0.0);
+    let present_pref: Vec<f32> = app.ui.presents.iter().map(present_tab_width).collect();
+    let present_on = app.ui.present.as_ref().and(app.ui.present_active);
+    let active_present = present_on.and_then(|id| app.ui.presents.iter().position(|p| p.id == id));
+    let present_layout = tab_layout(&present_pref, present_room(room, &present_pref, !document_tabs.is_empty()), active_present);
+    let present_used = present_layout.widths.iter().sum::<f32>() + if present_layout.overflow { OVERFLOW_WIDTH } else { 0.0 };
+    let available = (room - present_used).max(0.0);
+    let active_tab = document_tabs.iter().position(|&i| i == app.session.active);
+    let layout = tab_layout(&preferred, available, active_tab);
+    let mut tab_rects = Vec::with_capacity(layout.widths.len());
+    let mut tab_x = x;
+    for &width in &layout.widths {
+        tab_rects.push(Rect::from_min_size(pos2(tab_x, rect.min.y), vec2(width, HEIGHT)));
+        tab_x += width;
+    }
+    let mut switch = None;
+    let mut close = None;
+    // A tab dragged off the strip, or "Open in new window", moves to a window of its own.
+    let mut detach = None;
+    let mut dragging = None;
+    let mut dropped = None;
+    let several = !ui.ctx().embed_viewports();
+    for (slot, &w) in layout.widths.iter().enumerate() {
+        let i = document_tabs[layout.first + slot];
+        let d = &app.session.docs[i];
+        let active = i == app.session.active && !app.ui.home && app.ui.present.is_none();
+        let name = &d.doc.name;
+        // In a live session: a mark after the name says whether others get in.
+        let live = live_mark(app, d.uid);
+        let lost = live_lost(app, d.uid);
+        let dirty = d.is_dirty();
+        let r = tab_rects[slot];
+        let body_r = Rect::from_min_max(r.min, pos2(r.max.x - 32.0, r.max.y));
+        let close_r = Rect::from_min_max(body_r.right_top(), r.max);
+        let resp = ui.interact(body_r, ui.scope_id().with(("tab", d.uid)), Sense::click_and_drag());
+        let cresp = ui.interact(close_r, ui.scope_id().with(("tabclose", d.uid)), Sense::click()).tip(tr("Close tab"));
+        match tab_gesture(ui, &resp, rect, several) {
+            Some(TabGesture::Detach(p)) => detach = Some((i, Some(p))),
+            Some(TabGesture::Drop(x)) => dropped = Some((i, x)),
+            Some(TabGesture::Drag(p)) => dragging = Some((i, p)),
+            None => {}
+        }
+        if several {
+            // The tab strip's own menu takes the theme like its overflow menus (the in-app
+            // menus stay dark, #843): its rows read on the white popup of the light theme.
+            crate::right::context_popup(&resp).show(|ui| {
+                if crate::right::menu_item(ui, tr("Open in new window"), "") {
+                    detach = Some((i, None));
+                    ui.close();
+                }
+            });
+        }
+        let label = if lost { trf("{name}, disconnected from its live session", &[("name", name)]) } else { tab_label(name, live) };
+        let resp = if live.is_some() || lost { resp.on_hover_text(&label) } else { resp };
+        crate::a11y::tab(&resp, &label, active);
+        let progress = open_progress(&opening, d.uid, now);
+        let tab = TabPaint {
+            name,
+            kind: d.doc.kind,
+            rects: [r, close_r],
+            width: w,
+            state: [active, resp.hovered(), cresp.hovered(), dirty],
+            live,
+            lost,
+            progress,
+        };
+        paint_tab(ui, &t, &tab);
+        if cresp.clicked() {
+            close = Some(i);
+        }
+        if resp.clicked() && close.is_none() {
+            switch = Some(i);
+        }
+        if resp.middle_clicked() {
+            close = Some(i);
+        }
+        x += w;
+        ui.painter().line_segment([pos2(x, rect.min.y + 10.0), pos2(x, rect.max.y - 10.0)], Stroke::new(1.0, t.border));
+    }
+    let visible: Vec<(usize, Rect)> = tab_rects.iter().copied().enumerate().map(|(slot, r)| (document_tabs[layout.first + slot], r)).collect();
+    if let Some((from, p)) = dragging
+        && (rect.min.y - 12.0..=rect.max.y + 12.0).contains(&p.y)
+        && let Some((_, at)) = tab_drop_position(&visible, from, p.x)
+    {
+        ui.painter().line_segment([pos2(at, rect.min.y + 5.0), pos2(at, rect.max.y - 5.0)], Stroke::new(3.0, crate::theme::ACCENT));
+    }
+    let reorder = dropped.and_then(|(from, at)| tab_drop_position(&visible, from, at).map(|(to, _)| (from, to)));
+    if layout.overflow {
+        let resp = overflow_button(ui, &t, pos2(x, rect.min.y), "tab_overflow", tr("Open files"));
+        switch = doc_overflow_menu(app, &resp, &document_tabs).or(switch);
+        x += OVERFLOW_WIDTH;
+    }
+    // Presentations live in their own tabs. Switching back to the design keeps the player
+    // state (current screen, navigation history and scroll position) for the return trip.
+    let mut to_present = None;
+    let mut close_present_tab = None;
+    for (tab, &w) in app.ui.presents.iter().skip(present_layout.first).zip(&present_layout.widths) {
+        let active = present_on == Some(tab.id);
+        let (clicked, closed) = present_tab(ui, &t, tab, Rect::from_min_size(pos2(x, rect.min.y), vec2(w, HEIGHT)), active);
+        if clicked && !active {
+            to_present = Some(tab.id);
+        }
+        if closed {
+            close_present_tab = Some(tab.id);
+        }
+        x += w;
+        ui.painter().line_segment([pos2(x, rect.min.y + 10.0), pos2(x, rect.max.y - 10.0)], Stroke::new(1.0, t.border));
+    }
+    if present_layout.overflow {
+        let resp = overflow_button(ui, &t, pos2(x, rect.min.y), "present_overflow", tr("Open presentations"));
+        to_present = present_overflow_menu(app, &resp, present_on).or(to_present);
+        x += OVERFLOW_WIDTH;
+    }
+    // New tab.
+    let nr = Rect::from_center_size(pos2(x + 22.0, rect.center().y), Vec2::splat(BAR_BUTTON));
+    let nresp = ui.interact(nr, ui.scope_id().with("newtab"), Sense::click()).tip(crate::shortcuts::tip(tr("New design file"), "file.new"));
+    if nresp.hovered() {
+        ui.painter().rect_filled(nr, CornerRadius::same(5), t.hover);
+    }
+    icons::paint(ui.painter(), Rect::from_center_size(nr.center(), Vec2::splat(BAR_ICON)), Icon::Plus, t.icon);
+    if nresp.clicked() {
+        pause_present(app);
+        app.run("file.new", json!({}));
+        app.ui.home = false;
+    }
+    let theme_r = theme_toggle(app, ui, &t, rect, buttons_w);
+    if app.ui.title_bar != TitleBar::Native {
+        drag_free_space(ui, rect, nr.max.x, theme_r.min.x);
+    }
+    if let Some(i) = switch {
+        pause_present(app);
+        app.run("doc.switch", json!({"index": i}));
+        app.ui.home = false;
+    }
+    if let Some(id) = close_present_tab {
+        close_present(app, id);
+    } else if let Some(id) = to_present {
+        show_present(app, id);
+    }
+    if let Some((i, at)) = detach {
+        detach_tab(app, ui, i, at);
+    }
+    if let Some((from, to)) = reorder
+        && from != to
+    {
+        app.run("file.moveTab", json!({"from": from, "to": to}));
+    }
+    if let Some(i) = close {
+        close_tab(app, ui, i);
+    }
+    if !opening.is_empty() {
+        ui.ctx().request_repaint();
+    }
 }
 
 /// The chevron button at `at` that opens a menu of the tabs that did not fit.
@@ -626,8 +638,9 @@ pub fn present_owner_active(app: &FigApp) -> bool {
     owner(app, tab.doc_uid).is_some_and(|i| i == app.session.active)
 }
 
-/// Puts the presenter on screen back into its tab, where it keeps its state.
-fn pause_present(app: &mut FigApp) {
+/// Puts the presenter on screen back into its tab, where it keeps its state. The mobile top bar's
+/// document switching goes through it too, as the strip's tab switch does.
+pub(crate) fn pause_present(app: &mut FigApp) {
     let Some(p) = app.ui.present.take() else { return };
     let id = app.ui.present_active;
     if let Some(t) = app.ui.presents.iter_mut().find(|t| Some(t.id) == id) {
