@@ -96,7 +96,7 @@ fn document_button(app: &mut FigApp, ui: &mut Ui, t: &Tokens, r: Rect) {
     // The menu: the open documents (switching, as the strip's overflow lists them), then the
     // document commands — every one an existing catalog command.
     let docs: Vec<(usize, String, bool)> =
-        app.session.docs.iter().enumerate().filter_map(|(i, d)| app.shows(d.uid).then(|| (i, d.doc.name.clone(), d.is_dirty()))).collect();
+        app.session.docs.iter().enumerate().filter(|&(i, d)| app.shows(d.uid)).map(|(i, d)| (i, d.doc.name.clone(), d.is_dirty())).collect();
     let mut switch = None;
     let mut invoke = None;
     crate::right::menu_popup(&resp).show(|ui| {

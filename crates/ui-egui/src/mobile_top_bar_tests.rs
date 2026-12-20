@@ -28,7 +28,7 @@ struct Ui {
 
 impl Ui {
     fn new(size: egui::Vec2) -> Self {
-        let mut app = FigApp::new(Session::new(), Box::new(NoServices));
+        let app = FigApp::new(Session::new(), Box::new(NoServices));
         let mut u = Self { ctx: egui::Context::default(), app, size, time: 0.0 };
         for _ in 0..3 {
             u.frame(vec![]);
@@ -42,7 +42,7 @@ impl Ui {
             RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), events, ..Default::default() };
         input.viewports.entry(ViewportId::ROOT).or_default();
         let app = &mut self.app;
-        let out = self.ctx.run_ui(input, |ui| app.ui(ui));
+        let mut out = self.ctx.run_ui(input, |ui| app.ui(ui));
         out.textures_delta.clear();
         out
     }
@@ -83,9 +83,10 @@ impl Ui {
     }
 }
 
-/// A node inside the top strip (the mobile bar and the desktop strip both live there).
+/// A node inside the top strip (the mobile bar and the desktop strip both live there). The
+/// AccessKit bounds are not `f32`, so both sides go through `f64::from`.
 fn in_strip(n: &Node) -> bool {
-    n.bounds().is_some_and(|b| b.y1 <= crate::tabs::HEIGHT + 1.0)
+    n.bounds().is_some_and(|b| f64::from(b.y1) <= f64::from(crate::tabs::HEIGHT) + 1.0)
 }
 
 /// The active document's node count, including its page.
