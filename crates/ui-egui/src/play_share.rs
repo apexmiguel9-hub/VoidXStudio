@@ -9,6 +9,7 @@ use serde_json::json;
 
 use crate::FigApp;
 use crate::a11y;
+use crate::a11y::Tip;
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::right::{menu_item, menu_popup};
