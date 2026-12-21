@@ -129,6 +129,13 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
     if !app.ui.narrow {
         right_chrome(app, ui, t);
     }
+    // A tapped field under the soft keyboard (narrow): keep arming the scroll while the field
+    // holds focus, so the scroll area below brings it into view as the sheet's clip shrinks under
+    // the rising keyboard — [`a11y::scroll_focus`] at the end re-runs each frame and is a no-op
+    // once the field is inside the clip.
+    if app.ui.narrow && let Some(id) = a11y::focused_field(ui.ctx()) {
+        a11y::request_scroll(&mut app.ui.nav, id);
+    }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
         if app.session.tool.tool == figcraft_engine::ToolId::Comment {

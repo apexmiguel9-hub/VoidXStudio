@@ -266,6 +266,22 @@ pub fn field_focused(ctx: &Context) -> bool {
     ctx.memory(|m| m.focused()).is_some_and(|f| Some(f) != canvas)
 }
 
+/// The widget other than the canvas that has the keyboard, if any (a Design field, a button).
+/// [`field_focused`] as an id: a narrow panel arms its scroll for it so a tapped field under the
+/// keyboard is brought into view.
+pub fn focused_field(ctx: &Context) -> Option<Id> {
+    let canvas = shared(ctx, |s| s.canvas);
+    ctx.memory(|m| m.focused()).filter(|f| Some(*f) != canvas)
+}
+
+/// Arm a scroll: the panel's scroll area brings this control into view. The keyboard moving the
+/// focus to it does; so does a tapped field sitting under the soft keyboard (a narrow window's
+/// panel re-arms it each frame while the field holds focus, and [`scroll_focus`] scrolls it as the
+/// sheet's clip shrinks under the rising keyboard — a no-op once the field is inside the clip).
+pub fn request_scroll(nav: &mut Nav, id: Id) {
+    nav.scroll_to = Some(id);
+}
+
 /// The name of the control with the keyboard (empty when unnamed or nothing has it).
 pub fn focused_name(ctx: &Context) -> String {
     if ctx.memory(|m| m.focused()).is_none() {
