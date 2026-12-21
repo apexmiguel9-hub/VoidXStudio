@@ -1316,7 +1316,7 @@ fn sheet_body(app: &mut FigApp, ui: &mut Ui, target: &PickerTarget, paint: &mut 
         edit_color = gradient_controls(app, ui, target, paint, g, sel_stop_id, true);
     }
     if is_image || placeholder {
-        image_well(app, ui, target, &paint, t);
+        image_well(app, ui, target, paint, t);
     }
     if let PaintKind::Image(img) = paint.kind.clone() {
         image_controls(app, ui, target, paint, img, t);

@@ -32,7 +32,7 @@ fn narrow_picker() -> Ui {
 
 #[test]
 fn the_narrow_picker_is_a_bottom_anchored_full_width_sheet() {
-    let mut u = narrow_picker();
+    let u = narrow_picker();
     let pop = u.app.ui.picker_popover.as_ref().expect("the picker's popover");
     assert!(pop.is_bottom(), "a narrow window shows the picker as a bottom sheet");
     let screen = u.screen;
