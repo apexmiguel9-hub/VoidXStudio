@@ -242,7 +242,9 @@ impl Popover {
                 let pill = Rect::from_center_size(handle_rect.center(), vec2(40.0, 4.0));
                 ui.painter().rect_filled(pill, CornerRadius::same(2), t.icon_secondary);
                 let sdrag = ui.interact(handle_rect, self.id.with("sheet_drag"), Sense::drag());
-                if sdrag.drag_started() && let Some(p) = sdrag.interact_pointer_pos() {
+                if sdrag.drag_started()
+                    && let Some(p) = sdrag.interact_pointer_pos()
+                {
                     self.sheet_grab = Some((mode_h, p.y));
                 }
                 if sdrag.dragged()
@@ -258,11 +260,8 @@ impl Popover {
             // expand/collapse button separated from the X.
             let (header, _) = ui.allocate_exact_size(vec2(w, HEADER_H), Sense::hover());
             let close_rect = Rect::from_min_size(pos2(header.max.x - CLOSE_RIGHT - CLOSE, header.center().y - CLOSE / 2.0), Vec2::splat(CLOSE));
-            let expand_rect = if bottom {
-                Some(Rect::from_min_size(pos2(close_rect.min.x - CLOSE - 6.0, close_rect.min.y), Vec2::splat(CLOSE)))
-            } else {
-                None
-            };
+            let expand_rect =
+                if bottom { Some(Rect::from_min_size(pos2(close_rect.min.x - CLOSE - 6.0, close_rect.min.y), Vec2::splat(CLOSE))) } else { None };
             let title_limit = expand_rect.map_or(close_rect.min.x, |r| r.min.x);
             let handle = Rect::from_min_max(header.min, pos2(title_limit - 6.0, header.max.y));
             let drag = ui.interact(handle, self.id.with("drag"), Sense::drag());
@@ -270,7 +269,8 @@ impl Popover {
             let title = widgets::elide_font(ui, &self.title, (handle.width() - TITLE_LEFT - 8.0).max(0.0), font.clone());
             ui.painter().text(pos2(header.min.x + TITLE_LEFT, header.center().y), Align2::LEFT_CENTER, title, font, header_text(t, dark));
             if let Some(er) = expand_rect {
-                let resp = ui.interact(er, self.id.with("sheet_expand"), Sense::click()).tip(if self.expanded { tr("Collapse") } else { tr("Expand") });
+                let resp =
+                    ui.interact(er, self.id.with("sheet_expand"), Sense::click()).tip(if self.expanded { tr("Collapse") } else { tr("Expand") });
                 if resp.hovered() {
                     ui.painter().rect_filled(er.shrink(3.0), CornerRadius::same(5), if dark { Color32::from_white_alpha(20) } else { t.hover });
                 }

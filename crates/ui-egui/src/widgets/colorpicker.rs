@@ -738,9 +738,7 @@ fn paint_kind_picker(ui: &mut Ui, app: &mut FigApp, target: &PickerTarget, paint
             k => {
                 let kind = [GradientKind::Linear, GradientKind::Radial, GradientKind::Angular, GradientKind::Diamond][k - 1];
                 match &paint.kind {
-                    PaintKind::Gradient(g) => {
-                        PaintKind::Gradient(Gradient { kind, ..Gradient::default_for(kind, base).with_stops(g.stops.clone()) })
-                    }
+                    PaintKind::Gradient(g) => PaintKind::Gradient(Gradient { kind, ..Gradient::default_for(kind, base).with_stops(g.stops.clone()) }),
                     _ => PaintKind::Gradient(Gradient::default_for(kind, base)),
                 }
             }
