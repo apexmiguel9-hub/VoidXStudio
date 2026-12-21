@@ -74,6 +74,8 @@ mod colorpicker_eyedropper_tests;
 #[cfg(test)]
 mod colorpicker_selection_tests;
 #[cfg(test)]
+mod colorpicker_sheet_tests;
+#[cfg(test)]
 mod comments_tests;
 #[cfg(test)]
 mod component_props_reorder_tests;

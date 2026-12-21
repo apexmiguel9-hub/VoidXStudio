@@ -13,7 +13,7 @@
 //! of the press closing it and the release opening it again.
 
 use egui::epaint::RectShape;
-use egui::{Align2, Color32, Context, CornerRadius, Id, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
+use egui::{Align2, Color32, Context, CornerRadius, Id, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 use crate::a11y::Tip;
 use crate::i18n::tr;
@@ -25,6 +25,8 @@ use crate::widgets;
 pub const WIDTH: f32 = 240.0;
 /// The header's height: the title's line and the X sit in it.
 pub const HEADER_H: f32 = 40.0;
+/// A bottom sheet's handle strip: the drag pill and the space above the header.
+const HANDLE_H: f32 = 14.0;
 /// The title starts this far from the panel's left edge, the X ends this far from its right one.
 const TITLE_LEFT: f32 = 16.0;
 const CLOSE_RIGHT: f32 = 8.0;
@@ -94,8 +96,21 @@ pub struct Popover {
     pub header: Rect,
     pub slot: Rect,
     pub close: Rect,
+    /// The expand/collapse button of a bottom sheet, as drawn last frame ([`Rect::NOTHING`]
+    /// otherwise).
+    pub expand: Rect,
     /// The panel's size as laid out last frame.
     size: Vec2,
+    /// A bottom-anchored full-width sheet (a narrow window's colour picker): the header gains a
+    /// drag handle and an expand/collapse button, and the height toggles between a compact and an
+    /// expanded share of the screen.
+    bottom: bool,
+    /// The sheet's expanded state (only read in bottom mode).
+    expanded: bool,
+    /// The sheet's height as dragged by its handle (`None`: the compact/expanded share).
+    sheet_drag_h: Option<f32>,
+    /// While the handle is held: (the height at the grab, the pointer's y at the grab).
+    sheet_grab: Option<(f32, f32)>,
 }
 
 impl Popover {
@@ -120,8 +135,26 @@ impl Popover {
             header: Rect::NOTHING,
             slot: Rect::NOTHING,
             close: Rect::NOTHING,
+            expand: Rect::NOTHING,
             size: vec2(WIDTH, 0.0),
+            bottom: false,
+            expanded: false,
+            sheet_drag_h: None,
+            sheet_grab: None,
         }
+    }
+
+    /// The panel becomes a bottom-anchored full-width sheet: the handle above its header drags
+    /// its height between a compact and an expanded share of the screen, and the header's right
+    /// side gains the expand/collapse button beside the X.
+    pub fn bottom_sheet(mut self) -> Self {
+        self.bottom = true;
+        self
+    }
+
+    /// Whether the panel is a bottom sheet ([`Self::bottom_sheet`]).
+    pub fn is_bottom(&self) -> bool {
+        self.bottom
     }
 
     /// `width` points wide instead of [`WIDTH`].
@@ -161,18 +194,32 @@ impl Popover {
         let t = Tokens::get(ctx);
         let dark = self.surface == Surface::Menu;
         let screen = ctx.content_rect();
+        // A bottom sheet spans the screen's width and is anchored to its bottom edge; the others
+        // keep their own width and the anchor rule below.
+        let bottom = self.bottom;
+        let w = if bottom { screen.width() } else { self.width };
+        // The sheet's two heights: a compact share that keeps the canvas (and what it shows) free,
+        // and an expanded one. Both fit the screen with the handle and the header on it.
+        let avail = (screen.height() - 2.0 * EDGE - HANDLE_H - HEADER_H).max(120.0);
+        let compact_h = (screen.height() * 0.46).min(avail).max(120.0);
+        let expanded_h = (screen.height() * 0.80).clamp(compact_h, avail);
+        let mode_h = if bottom { self.sheet_drag_h.unwrap_or(if self.expanded { expanded_h } else { compact_h }) } else { 0.0 };
         // The anchor rule needs the panel's height, which only a layout gives: the first frame
         // lays it out invisibly and the next one places it — a jump would show.
         let first = self.size.y <= 0.0;
-        let pos = match self.place {
-            Place::At(p) => clamp(p, self.size, screen),
-            Place::Auto => {
-                let p = match open {
-                    Open::At(p) => p,
-                    Open::Anchor(a) => open_pos(a, self.size, screen),
-                    Open::AnchorMirrored(a) => open_pos(a, self.size, screen) + vec2(self.size.x, 0.0),
-                };
-                clamp(p, self.size, screen)
+        let pos = if bottom {
+            pos2(screen.min.x, screen.max.y - mode_h)
+        } else {
+            match self.place {
+                Place::At(p) => clamp(p, self.size, screen),
+                Place::Auto => {
+                    let p = match open {
+                        Open::At(p) => p,
+                        Open::Anchor(a) => open_pos(a, self.size, screen),
+                        Open::AnchorMirrored(a) => open_pos(a, self.size, screen) + vec2(self.size.x, 0.0),
+                    };
+                    clamp(p, self.size, screen)
+                }
             }
         };
         let mut close = false;
@@ -181,51 +228,122 @@ impl Popover {
                 ui.set_invisible();
                 ctx.request_repaint();
             }
-            ui.set_max_height(max_height(screen));
+            ui.set_max_height(if bottom { mode_h } else { max_height(screen) });
             // The panel is painted into a place kept before the content: the shadow and the fill
             // go under it, though its size is only known once the slot is laid out.
             let bg = ui.painter().add(egui::Shape::Noop);
             let spacing = ui.spacing().item_spacing;
             ui.spacing_mut().item_spacing = Vec2::ZERO;
-            // 1. The header: the title, then the X at the right.
-            let (header, _) = ui.allocate_exact_size(vec2(self.width, HEADER_H), Sense::hover());
+            // 0. A bottom sheet's handle: the pill above the header, and the strip around it drags
+            // the sheet's height (up grows it towards the expanded share, down shrinks it).
+            let mut toggle_expand = false;
+            if bottom {
+                let (handle_rect, _) = ui.allocate_exact_size(vec2(w, HANDLE_H), Sense::hover());
+                let pill = Rect::from_center_size(handle_rect.center(), vec2(40.0, 4.0));
+                ui.painter().rect_filled(pill, CornerRadius::same(2), t.icon_secondary);
+                let sdrag = ui.interact(handle_rect, self.id.with("sheet_drag"), Sense::drag());
+                if sdrag.drag_started() && let Some(p) = sdrag.interact_pointer_pos() {
+                    self.sheet_grab = Some((mode_h, p.y));
+                }
+                if sdrag.dragged()
+                    && let (Some((h0, y0)), Some(p)) = (self.sheet_grab, sdrag.interact_pointer_pos())
+                {
+                    self.sheet_drag_h = Some((h0 + (y0 - p.y)).clamp(compact_h, expanded_h));
+                }
+                if sdrag.dragged() || sdrag.hovered() {
+                    ui.ctx().set_cursor_icon(if sdrag.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+                }
+            }
+            // 1. The header: the title, then the X at the right — and, on a bottom sheet, the
+            // expand/collapse button separated from the X.
+            let (header, _) = ui.allocate_exact_size(vec2(w, HEADER_H), Sense::hover());
             let close_rect = Rect::from_min_size(pos2(header.max.x - CLOSE_RIGHT - CLOSE, header.center().y - CLOSE / 2.0), Vec2::splat(CLOSE));
-            let handle = Rect::from_min_max(header.min, pos2(close_rect.min.x - 6.0, header.max.y));
+            let expand_rect = if bottom {
+                Some(Rect::from_min_size(pos2(close_rect.min.x - CLOSE - 6.0, close_rect.min.y), Vec2::splat(CLOSE)))
+            } else {
+                None
+            };
+            let title_limit = expand_rect.map_or(close_rect.min.x, |r| r.min.x);
+            let handle = Rect::from_min_max(header.min, pos2(title_limit - 6.0, header.max.y));
             let drag = ui.interact(handle, self.id.with("drag"), Sense::drag());
             let font = semibold(11.0);
             let title = widgets::elide_font(ui, &self.title, (handle.width() - TITLE_LEFT - 8.0).max(0.0), font.clone());
             ui.painter().text(pos2(header.min.x + TITLE_LEFT, header.center().y), Align2::LEFT_CENTER, title, font, header_text(t, dark));
-            close = close_button(ui, self.id.with("close"), close_rect, dark, t);
-            // 2. The header drags the panel (grabbed where the press landed, so the first frame of
-            // a fast drag counts too); the X keeps its own clicks.
-            if drag.hovered() && ctx.input(|i| i.pointer.primary_pressed()) {
-                self.grab = ctx.input(|i| i.pointer.interact_pos()).map(|at| at - pos);
+            if let Some(er) = expand_rect {
+                let resp = ui.interact(er, self.id.with("sheet_expand"), Sense::click()).tip(if self.expanded { tr("Collapse") } else { tr("Expand") });
+                if resp.hovered() {
+                    ui.painter().rect_filled(er.shrink(3.0), CornerRadius::same(5), if dark { Color32::from_white_alpha(20) } else { t.hover });
+                }
+                // A small triangle, drawn like the bottom bar's chevron: down while expanded (the
+                // press collapses), up while compact (the press expands).
+                let c = er.center();
+                let tri = if self.expanded {
+                    vec![c + vec2(-5.0, -2.0), c + vec2(5.0, -2.0), c + vec2(0.0, 4.0)]
+                } else {
+                    vec![c + vec2(-5.0, 4.0), c + vec2(5.0, 4.0), c + vec2(0.0, -2.0)]
+                };
+                ui.painter().add(egui::Shape::closed_line(tri, Stroke::new(1.4, if dark { t.menu_text } else { t.icon })));
+                toggle_expand = resp.clicked();
             }
-            if drag.dragged()
-                && let (Some(grab), Some(at)) = (self.grab, drag.interact_pointer_pos())
-            {
-                self.place = Place::At(clamp(at - grab, self.size, screen));
+            self.expand = expand_rect.unwrap_or(Rect::NOTHING);
+            close = close_button(ui, self.id.with("close"), close_rect, dark, t);
+            if toggle_expand {
+                self.expanded = !self.expanded;
+                self.sheet_drag_h = None;
+            }
+            // 2. The header drags the panel (grabbed where the press landed, so the first frame of
+            // a fast drag counts too); the X keeps its own clicks. A bottom sheet stays anchored to
+            // the bottom: its handle drags the height instead of the position.
+            if !bottom {
+                if drag.hovered() && ctx.input(|i| i.pointer.primary_pressed()) {
+                    self.grab = ctx.input(|i| i.pointer.interact_pos()).map(|at| at - pos);
+                }
+                if drag.dragged()
+                    && let (Some(grab), Some(at)) = (self.grab, drag.interact_pointer_pos())
+                {
+                    self.place = Place::At(clamp(at - grab, self.size, screen));
+                }
+                if drag.dragged() || drag.hovered() {
+                    ui.ctx().set_cursor_icon(if drag.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+                }
             }
             if ctx.input(|i| i.pointer.any_released()) {
                 self.grab = None;
-            }
-            if drag.dragged() || drag.hovered() {
-                ui.ctx().set_cursor_icon(if drag.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+                self.sheet_grab = None;
             }
             // 3. The slot, under a hairline.
-            let frame = egui::Frame::NONE.inner_margin(egui::Margin::same(self.pad as i8)).show(ui, |ui| {
-                ui.spacing_mut().item_spacing = spacing;
-                ui.set_width(self.width - 2.0 * self.pad);
-                body(ui);
-                ui.min_rect()
-            });
+            let frame = if bottom {
+                // The sheet's height is the mode's, not the content's: compact and expanded are
+                // two fixed heights (the handle drags between them), the sheet always meets the
+                // screen's bottom edge, and the body scrolls inside the shorter one.
+                let body_h = (mode_h - HANDLE_H - HEADER_H - 2.0 * self.pad).max(60.0);
+                let (body_rect, _) = ui.allocate_exact_size(vec2(w, body_h), Sense::hover());
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body_rect));
+                egui::Frame::NONE.inner_margin(egui::Margin::same(self.pad as i8)).show(&mut child, |ui| {
+                    ui.spacing_mut().item_spacing = spacing;
+                    ui.set_width(w - 2.0 * self.pad);
+                    body(ui);
+                    ui.min_rect()
+                })
+            } else {
+                egui::Frame::NONE.inner_margin(egui::Margin::same(self.pad as i8)).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = spacing;
+                    ui.set_width(w - 2.0 * self.pad);
+                    body(ui);
+                    ui.min_rect()
+                })
+            };
             let slot = frame.inner;
-            let panel = Rect::from_min_size(header.min, vec2(self.width, frame.response.rect.max.y - header.min.y));
+            // The area's own top: the handle strip on a bottom sheet, the header otherwise (the
+            // first allocation either way, so this is where the panel starts).
+            let panel = Rect::from_min_size(pos, vec2(w, frame.response.rect.max.y - pos.y));
             let shadow = ctx.global_style().visuals.popup_shadow;
             let fill = if dark { t.menu } else { t.panel };
+            // A bottom sheet rounds its two top corners and meets the screen's bottom edge square.
+            let corners = if bottom { CornerRadius { nw: RADIUS, ne: RADIUS, sw: 0, se: 0 } } else { CornerRadius::same(RADIUS) };
             let shapes = vec![
                 egui::Shape::from(shadow.as_shape(panel, RADIUS)),
-                RectShape::filled(panel, CornerRadius::same(RADIUS), fill).into(),
+                RectShape::filled(panel, corners, fill).into(),
                 // A point of the theme's border colour under the header.
                 RectShape::filled(
                     Rect::from_min_max(pos2(panel.min.x, header.max.y - 1.0), pos2(panel.max.x, header.max.y)),
