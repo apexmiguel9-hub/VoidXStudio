@@ -400,14 +400,41 @@ fn view_only_toolbar(app: &mut FigApp, ui: &mut Ui, why: &'static str) {
     ui.painter().galley(pos2(badge.min.x + 12.0 + 14.0 + 6.0, cy - text.size().y / 2.0), text, t.text);
 }
 
-/// The pill shown in vector edit mode: the edit tools and Done.
+/// The pill shown in vector edit mode: the edit tools and Done. On a narrow screen the tools slide
+/// sideways under a drag or the wheel (the Done button stays pinned at the right edge, one tap from
+/// exit), and the scroll runs far enough that the last tool — Variable width — can reach the middle
+/// of their viewport.
 fn edit_toolbar(app: &mut FigApp, ui: &mut Ui, current: VTool) {
     let t = Tokens::get(ui.ctx());
     let canvas = app.canvas.rect;
-    let width = VTool::ALL.len() as f32 * (TOOL_CELL + GAP) + PAD * 2.0 + DIVIDER + GAP + DONE_W;
+    let tools_w = VTool::ALL.len() as f32 * (TOOL_CELL + GAP);
+    // The pinned Done block: its divider, the gap, and the button itself.
+    let done_block = DIVIDER + GAP + DONE_W;
+    let width = tools_w + PAD * 2.0 + done_block;
     let rect = pill(ui, &mut app.ui.nav, canvas, width, &t);
     let cy = rect.center().y;
-    let mut x = rect.min.x + PAD;
+    // Done sits at the pill's right edge; the tools scroll in the room to its left.
+    let done_x = rect.max.x - PAD - DONE_W - DIVIDER - GAP;
+    let view_w = (done_x - rect.min.x - PAD).max(1.0);
+    // The last tool's centre within the tools' content; scrolling it to the viewport's middle is
+    // the point of the extra travel, so the range reaches at least that far (and the content's end
+    // whenever the tools fit, which needs no scroll at all).
+    let last_center = (VTool::ALL.len() as f32 - 1.0) * (TOOL_CELL + GAP) + TOOL_CELL / 2.0;
+    let max_scroll = if tools_w <= view_w { 0.0 } else { (last_center - view_w / 2.0).max(0.0) };
+    let scroll_id = ui.scope_id().with("vt_scroll");
+    let mut scroll = 0.0;
+    if max_scroll > 0.0 {
+        let drag = ui.ctx().read_response(ui.scope_id().with("pill")).map_or(0.0, |r| r.drag_delta().x);
+        let wheel = if ui.rect_contains_pointer(rect) { ui.input(|i| i.smooth_scroll_delta.x + i.smooth_scroll_delta.y) } else { 0.0 };
+        scroll = (ui.data(|d| d.get_temp::<f32>(scroll_id)).unwrap_or(0.0) - drag - wheel).clamp(0.0, max_scroll);
+    }
+    ui.data_mut(|d| d.insert_temp(scroll_id, scroll));
+    let outer_clip = ui.clip_rect();
+    // The tools clip to their own viewport (the pill less the pinned Done): a scrolled-off tool
+    // never paints over the Done button or outside the pill.
+    let tools_clip = Rect::from_min_max(pos2(rect.min.x, rect.min.y), pos2(done_x, rect.max.y));
+    ui.set_clip_rect(tools_clip.intersect(outer_clip));
+    let mut x = rect.min.x + PAD - scroll;
     // Holding Cmd with the Move tool bends: show it.
     let held = current == VTool::Move && ui.input(|i| i.modifiers.command);
     for tool in VTool::ALL {
@@ -438,7 +465,8 @@ fn edit_toolbar(app: &mut FigApp, ui: &mut Ui, current: VTool) {
         }
         x += TOOL_CELL + GAP;
     }
-    if done_button(ui, &t, x, cy, &format!("{}  Esc", tr("Done editing"))) {
+    ui.set_clip_rect(outer_clip);
+    if done_button(ui, &t, done_x, cy, &format!("{}  Esc", tr("Done editing"))) {
         app.run("vector.edit.end", json!({}));
     }
 }

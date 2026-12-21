@@ -199,10 +199,11 @@ impl Popover {
         let bottom = self.bottom;
         let w = if bottom { screen.width() } else { self.width };
         // The sheet's two heights: a compact share that keeps the canvas (and what it shows) free,
-        // and an expanded one. Both fit the screen with the handle and the header on it.
+        // and the expanded one the full available height — no strip of the panel behind it shows
+        // through, top to bottom.
         let avail = (screen.height() - 2.0 * EDGE - HANDLE_H - HEADER_H).max(120.0);
         let compact_h = (screen.height() * 0.46).min(avail).max(120.0);
-        let expanded_h = (screen.height() * 0.80).clamp(compact_h, avail);
+        let expanded_h = screen.height();
         let mode_h = if bottom { self.sheet_drag_h.unwrap_or(if self.expanded { expanded_h } else { compact_h }) } else { 0.0 };
         // The anchor rule needs the panel's height, which only a layout gives: the first frame
         // lays it out invisibly and the next one places it — a jump would show.
@@ -264,7 +265,11 @@ impl Popover {
                 if bottom { Some(Rect::from_min_size(pos2(close_rect.min.x - CLOSE - 6.0, close_rect.min.y), Vec2::splat(CLOSE))) } else { None };
             let title_limit = expand_rect.map_or(close_rect.min.x, |r| r.min.x);
             let handle = Rect::from_min_max(header.min, pos2(title_limit - 6.0, header.max.y));
-            let drag = ui.interact(handle, self.id.with("drag"), Sense::drag());
+            // A bottom sheet moves only by its handle: the header's title area does not drag it
+            // (it senses hover only there), so a gesture started on the header — or a slider's drag
+            // reaching up to it — never resizes or moves the sheet.
+            let header_sense = if bottom { Sense::hover() } else { Sense::drag() };
+            let drag = ui.interact(handle, self.id.with("drag"), header_sense);
             let font = semibold(11.0);
             let title = widgets::elide_font(ui, &self.title, (handle.width() - TITLE_LEFT - 8.0).max(0.0), font.clone());
             ui.painter().text(pos2(header.min.x + TITLE_LEFT, header.center().y), Align2::LEFT_CENTER, title, font, header_text(t, dark));

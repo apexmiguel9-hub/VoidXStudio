@@ -1485,9 +1485,12 @@ fn hue_bar_v(ui: &mut Ui, rect: Rect, hsb: &mut Hsb) -> (bool, bool) {
         .unwrap_or((false, false))
 }
 
-/// The vertical twin of [`slider_knob`]: the knob travels down the bar.
+/// The vertical twin of [`slider_knob`]: the knob travels down the bar. The grab is a few points
+/// wider than the bar on each side: on a touch screen a finger landing just beside the narrow bar
+/// still moves the knob instead of slipping through to the sheet's scroll area (which would slide
+/// the sheet while the person adjusts opacity).
 fn slider_knob_v(ui: &mut Ui, rect: Rect, t: f32, id: Id) -> Option<(f32, bool)> {
-    let resp = ui.interact(rect.expand(4.0), id, Sense::click_and_drag());
+    let resp = ui.interact(rect.expand(6.0), id, Sense::click_and_drag());
     let y = rect.min.y + t.clamp(0.0, 1.0) * rect.height();
     ui.painter().circle_stroke(pos2(rect.center().x, y), rect.width() / 2.0 + 1.0, Stroke::new(2.0, Color32::WHITE));
     ui.painter().circle_stroke(pos2(rect.center().x, y), rect.width() / 2.0 + 2.0, Stroke::new(1.0, Color32::from_black_alpha(80)));

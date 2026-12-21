@@ -59,6 +59,22 @@ fn the_sheet_closes_on_a_press_above_it() {
 }
 
 #[test]
+fn the_expanded_sheet_fills_the_available_height_without_a_gap() {
+    let mut u = narrow_picker();
+    let expand = u.app.ui.picker_popover.as_ref().expect("the popover").expand.center();
+    u.button(expand, true);
+    u.button(expand, false);
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let pop = u.app.ui.picker_popover.as_ref().expect("the popover");
+    let screen = u.screen;
+    // Expanded: the whole available height, top to bottom — no strip of the panel behind it.
+    assert!(pop.rect.min.y.abs() < 2.0, "the expanded sheet reaches the top: {:?}", pop.rect);
+    assert!((pop.rect.max.y - screen.y).abs() < 2.0, "and meets the bottom: {:?}", pop.rect);
+    assert!(pop.rect.height() > screen.y * 0.9, "it fills the available height: {:?}", pop.rect);
+}
+
+#[test]
 fn the_expand_button_grows_the_sheet_and_collapses_it_again() {
     let mut u = narrow_picker();
     let h0 = u.app.ui.picker_popover.as_ref().expect("the popover").rect.height();
