@@ -133,7 +133,9 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
     // holds focus, so the scroll area below brings it into view as the sheet's clip shrinks under
     // the rising keyboard — [`a11y::scroll_focus`] at the end re-runs each frame and is a no-op
     // once the field is inside the clip.
-    if app.ui.narrow && let Some(id) = a11y::focused_field(ui.ctx()) {
+    if app.ui.narrow
+        && let Some(id) = a11y::focused_field(ui.ctx())
+    {
         a11y::request_scroll(&mut app.ui.nav, id);
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
