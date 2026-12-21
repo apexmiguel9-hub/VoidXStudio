@@ -1395,8 +1395,14 @@ fn sheet_color_edit(app: &mut FigApp, ui: &mut Ui, target: &PickerTarget, paint:
         c1 = a;
         d1 = b;
         let (col, _) = ui.allocate_exact_size(vec2(col_w, col_h), Sense::hover());
-        let hue_r = Rect::from_min_max(pos2(col.min.x + 2.0, col.min.y), pos2(col.min.x + 14.0, col.min.y + bars_h));
-        let alpha_r = Rect::from_min_max(pos2(col.max.x - 14.0, col.min.y), pos2(col.max.x - 2.0, col.min.y + bars_h));
+        // The hue and alpha bars sit close together — an 8 pt gap instead of the old 16 — and the
+        // alpha bar keeps a clean 8 pt margin from the column's right edge (the sheet's edge on a
+        // phone) instead of touching it. Each bar's grab is 6 pt wider than the bar, so the two
+        // grabs cover the gap between them: a drag started on a bar or in the gap is claimed by the
+        // bar, never slipping through to the sheet's scroll area. The sheet still resizes only by
+        // its top handle.
+        let hue_r = Rect::from_min_max(pos2(col.min.x + 4.0, col.min.y), pos2(col.min.x + 16.0, col.min.y + bars_h));
+        let alpha_r = Rect::from_min_max(pos2(col.min.x + 24.0, col.min.y), pos2(col.min.x + 36.0, col.min.y + bars_h));
         let (a, b) = hue_bar_v(ui, hue_r, &mut hsb);
         c2 = a;
         d2 = b;
