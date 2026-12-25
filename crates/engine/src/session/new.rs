@@ -15,6 +15,7 @@ impl Session {
             active: 0,
             clipboard: Clipboard::default(),
             default_props: Default::default(),
+            pending_category: Default::default(),
             prefs: Prefs::default(),
             prefs_unsaved: false,
             tool: tools::ToolState::default(),

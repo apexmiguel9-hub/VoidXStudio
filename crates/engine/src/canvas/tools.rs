@@ -47,6 +47,7 @@ pub enum ToolId {
     Frame,
     Section,
     Slice,
+    Categories,
     Rectangle,
     Line,
     Arrow,
@@ -71,13 +72,14 @@ pub enum ToolId {
 }
 
 impl ToolId {
-    pub const ALL: [ToolId; 26] = [
+    pub const ALL: [ToolId; 27] = [
         ToolId::Move,
         ToolId::Scale,
         ToolId::Hand,
         ToolId::Frame,
         ToolId::Section,
         ToolId::Slice,
+        ToolId::Categories,
         ToolId::Rectangle,
         ToolId::Line,
         ToolId::Arrow,
@@ -107,6 +109,7 @@ impl ToolId {
             ToolId::Frame => "frame",
             ToolId::Section => "section",
             ToolId::Slice => "slice",
+            ToolId::Categories => "categories",
             ToolId::Rectangle => "rectangle",
             ToolId::Line => "line",
             ToolId::Arrow => "arrow",
@@ -140,6 +143,7 @@ impl ToolId {
             ToolId::Frame => "Frame",
             ToolId::Section => "Section",
             ToolId::Slice => "Slice",
+            ToolId::Categories => "Categories",
             ToolId::Rectangle => "Rectangle",
             ToolId::Line => "Line",
             ToolId::Arrow => "Arrow",
@@ -195,6 +199,7 @@ impl ToolId {
             ToolId::Frame
                 | ToolId::Section
                 | ToolId::Slice
+                | ToolId::Categories
                 | ToolId::Rectangle
                 | ToolId::Ellipse
                 | ToolId::Polygon

@@ -3,7 +3,7 @@ use super::pen::take_enclosed;
 use super::{
     Affine, Cursor, Gesture, Node, NodeId, NodeKind, Point, PointerEvent, Rect, Result, Session, StrokeCap, Targets, ToolId, Vec2, frame_at, textedit,
 };
-use figcraft_doc::FrameKind;
+use figcraft_doc::{FrameKind, NodeCategory};
 
 impl Session {
     pub(super) fn draw_down(&mut self, ev: &PointerEvent) -> Result<()> {
@@ -50,6 +50,9 @@ impl Session {
         } else {
             None
         };
+        // The category the Categories tool gives the container it draws (Fase C): the pending choice
+        // from the Design panel, or the neutral fallback (`None`) when nothing was picked.
+        let pending_cat = if tool == ToolId::Categories { self.pending_category } else { NodeCategory::None };
         self.preview(|doc, sel| {
             let (mut a, b) = (start, p);
             if pixel {
@@ -60,6 +63,9 @@ impl Session {
                 ToolId::Frame => (NodeKind::Frame, FrameKind::Screen.name_base()),
                 ToolId::Section => (NodeKind::Section { contents_hidden: false }, "Section"),
                 ToolId::Slice => (NodeKind::Slice, "Slice"),
+                // The Categories tool draws a frame container typed by its pending category (Fase C);
+                // the node's name is the category's own (see the `name` match below, which leaves it).
+                ToolId::Categories => (NodeKind::Frame, pending_cat.label()),
                 ToolId::Rectangle => (NodeKind::Rectangle, "Rectangle"),
                 ToolId::Ellipse => (NodeKind::Ellipse { start: 0.0, sweep: std::f64::consts::TAU, inner: 0.0 }, "Ellipse"),
                 ToolId::Polygon => (NodeKind::Polygon { count: 3 }, "Polygon"),
@@ -76,6 +82,15 @@ impl Session {
             let mut n = if tool == ToolId::Section { Node::new_section(nid, name, 0.0, 0.0) } else { Node::new(nid, kind, name, 0.0, 0.0) };
             if tool == ToolId::Arrow {
                 n.stroke.cap_end = StrokeCap::LineArrow;
+            }
+            if tool == ToolId::Categories {
+                n.category = pending_cat;
+                // Scroll containers clip with vertical overflow so long content stays inside instead
+                // of spilling onto the canvas; the other categories leave the frame's own clip alone.
+                if pending_cat == NodeCategory::Scroll {
+                    n.clip = true;
+                    n.overflow = figcraft_doc::proto::Overflow::Vertical;
+                }
             }
             if matches!(tool, ToolId::Line | ToolId::Arrow) {
                 let mut v = b - a;
@@ -215,7 +230,7 @@ impl Session {
                     self.draw_drag(&fake, start, None, parent, &targets)?;
                     self.tool.gesture = Gesture::None;
                 }
-                if matches!(self.tool.tool, ToolId::Frame | ToolId::Section)
+                if matches!(self.tool.tool, ToolId::Frame | ToolId::Section | ToolId::Categories)
                     && let Some(drawn) = self.selection().first().copied()
                 {
                     let ds = self.ds_mut()?;

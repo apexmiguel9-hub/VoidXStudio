@@ -121,6 +121,10 @@ pub struct Session {
     pub clipboard: Clipboard,
     /// Edit ▸ Set default properties: what new shapes and text drawn with the tools take.
     pub default_props: DefaultProps,
+    /// The category the Categories tool gives the next container it draws (Fase C). The Design
+    /// panel's pending selector sets it; drawing without picking leaves it at the neutral fallback
+    /// (`figcraft_doc::NodeCategory::None`).
+    pub pending_category: figcraft_doc::NodeCategory,
     pub prefs: Prefs,
     /// A command changed a preference that is kept at once (not only when the app quits): the app
     /// saves the preferences and clears this.

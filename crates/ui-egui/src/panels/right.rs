@@ -6,7 +6,8 @@ use egui::{Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, Ui, pos
 use figcraft_color::{BlendMode, Paint, PaintKind};
 use figcraft_doc::{
     Blur, BlurType, BoolOp, Brush, Document, Effect, EffectKind, ExportFormat, ExportSetting, FrameKind, Glass, GridAlign, GridKind, LayoutGrid,
-    MAX_BLUR_RADIUS, MaskType, Node, NodeId, NodeKind, Noise, NoiseMode, Shadow, StrokeAlign, StrokeCap, StrokeJoin, StrokeProps, Texture,
+    MAX_BLUR_RADIUS, MaskType, Node, NodeCategory, NodeId, NodeKind, Noise, NoiseMode, Shadow, StrokeAlign, StrokeCap, StrokeJoin, StrokeProps,
+    Texture,
     VariableType, WidthPoint, WidthPreset, WidthProfile,
 };
 use figcraft_engine::cmd::lists::{moved_index, removed_index};
@@ -145,11 +146,17 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
             ui.add_space(80.0);
             return;
         }
+        // The Categories tool shows its pending selector while nothing is selected (Fase C): picking
+        // a category only arms the next stroke. Once something is selected, the Design panel shows.
+        let categories_pending =
+            app.session.tool.tool == figcraft_engine::ToolId::Categories && app.session.ds().map(|d| d.selection.is_empty()).unwrap_or(true);
         match app.ui.right_tab {
             // The Frame tool shows the frame presets.
             RightTab::Design if app.session.tool.tool == figcraft_engine::ToolId::Frame => crate::frame_presets::panel(app, ui),
+            RightTab::Design if categories_pending => crate::categories::pending_panel(app, ui),
             RightTab::Design => design(app, ui),
             RightTab::Prototype => crate::proto_panel::prototype(app, ui),
+            RightTab::Categories => crate::categories::tab_panel(app, ui),
             RightTab::Inspect => inspect(app, ui),
         }
         ui.add_space(80.0);
@@ -177,7 +184,7 @@ fn right_chrome(app: &mut FigApp, ui: &mut Ui, t: Tokens) {
     let (tabs, _) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
     ui.painter().line_segment([tabs.left_top(), tabs.right_top()], Stroke::new(1.0, t.border));
     let mut x = tabs.min.x + 8.0;
-    for (tab, label) in [(RightTab::Design, tr("Design")), (RightTab::Prototype, tr("Prototype"))] {
+    for (tab, label) in [(RightTab::Design, tr("Design")), (RightTab::Prototype, tr("Prototype")), (RightTab::Categories, tr("Categories"))] {
         let galley = ui.painter().layout_no_wrap(label.into(), semibold(11.0), t.text);
         let r = Rect::from_min_size(pos2(x, tabs.center().y - 12.0), vec2(galley.size().x + 16.0, 24.0));
         let resp = ui.interact(r, ui.scope_id().with(("rtab", label)), Sense::click());
@@ -306,6 +313,9 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
     if frame_kind_section(app, ui, &shown, &sel) {
         widgets::separator(ui);
     }
+    if category_section(app, ui, &shown, &sel) {
+        widgets::separator(ui);
+    }
     if crate::selection_cache::every(&shown, &sel, |n| n.kind.is_frame_like()) {
         grids(app, ui, &shown, &sel);
         widgets::separator(ui);
@@ -329,6 +339,31 @@ fn frame_kind_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[Node
                 if menu_item(ui, kind.label(), "") {
                     if kind != current {
                         app.run("frame.setKind", json!({"ids": frame_ids.clone(), "kind": kind}));
+                    }
+                    ui.close();
+                }
+            }
+        });
+    });
+    true
+}
+
+/// The category selector (Fase C): shown when the selection holds frames, it sets their semantic
+/// category through the `frame.setCategory` command. Picking Scroll turns on clipping with vertical
+/// overflow so long content stays inside; the node's name is left as the user set it.
+fn category_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) -> bool {
+    let frame_ids: Vec<NodeId> = sel.iter().copied().filter(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, NodeKind::Frame))).collect();
+    let Some(current) = frame_ids.first().and_then(|i| doc.node(*i)).map(|n| n.category) else {
+        return false;
+    };
+    widgets::section_header(ui, tr("Category"), &[], false);
+    row(ui, 32.0, |ui| {
+        let resp = widgets::dropdown(ui, current.label(), 150.0, None);
+        menu_popup(&resp).show(|ui| {
+            for cat in NodeCategory::ALL {
+                if menu_item(ui, cat.label(), "") {
+                    if cat != current {
+                        app.run("frame.setCategory", json!({"ids": frame_ids.clone(), "category": cat}));
                     }
                     ui.close();
                 }

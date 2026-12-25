@@ -482,6 +482,49 @@ impl FrameKind {
     }
 }
 
+/// The semantic category of a container node (Fase C, the Categories tool). A category is a label
+/// that gives the container its default name and behaviour; [`NodeCategory::None`] is the neutral
+/// fallback — what a container drawn without picking a category reads as, and what every node saved
+/// before this field existed defaults to, so legacy documents load unchanged. Serde camelCase; the
+/// field is left out of saved documents while `None` (byte-identical files).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NodeCategory {
+    /// A neutral container: no extra category properties (the fallback).
+    #[default]
+    None,
+    /// A button-style container.
+    Button,
+    /// A scrollable container: clipping with vertical overflow is on by default so long content
+    /// stays inside it.
+    Scroll,
+    /// A panel container.
+    Panel,
+    /// An overlay container.
+    Overlay,
+}
+
+impl NodeCategory {
+    /// True for the neutral fallback, so the field stays out of saved documents.
+    pub fn is_none(&self) -> bool {
+        matches!(self, NodeCategory::None)
+    }
+
+    /// The human label (Design panel, layers, default naming): the category's own name.
+    pub fn label(self) -> &'static str {
+        match self {
+            NodeCategory::None => "None",
+            NodeCategory::Button => "Button",
+            NodeCategory::Scroll => "Scroll",
+            NodeCategory::Panel => "Panel",
+            NodeCategory::Overlay => "Overlay",
+        }
+    }
+
+    /// The categories the Design panel's selector offers, in order.
+    pub const ALL: [NodeCategory; 5] = [NodeCategory::None, NodeCategory::Button, NodeCategory::Scroll, NodeCategory::Panel, NodeCategory::Overlay];
+}
+
 /// A State Frame's delta: the node it anchors to and the only properties it overrides against that
 /// target. The visual delta editor is a later step; the model carries the whitelist now so a state
 /// frame's intent round-trips through saved documents untouched.
@@ -666,6 +709,11 @@ pub struct Node {
     /// Present only on State Frame nodes; `None` everywhere else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state_frame: Option<StateFrameData>,
+    /// The semantic category of a container node (Fase C, the Categories tool). Set by that tool;
+    /// a saved document from before this field defaults to [`NodeCategory::None`], so legacy nodes
+    /// load as neutral containers and keep behaving as before.
+    #[serde(default, skip_serializing_if = "NodeCategory::is_none")]
+    pub category: NodeCategory,
 }
 
 pub(crate) fn yes() -> bool {
@@ -851,6 +899,7 @@ impl Node {
             board: None,
             frame_kind: FrameKind::default(),
             state_frame: None,
+            category: NodeCategory::default(),
         }
     }
 

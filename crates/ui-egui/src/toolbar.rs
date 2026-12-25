@@ -68,7 +68,11 @@ impl Group {
 
 const GROUPS: &[Group] = &[
     Group::tools("move", tr_noop("Move tools"), &[(ToolId::Move, Icon::Move), (ToolId::Hand, Icon::Hand), (ToolId::Scale, Icon::Scale)]),
-    Group::tools("frame", tr_noop("Frame tools"), &[(ToolId::Frame, Icon::Frame), (ToolId::Section, Icon::Section), (ToolId::Slice, Icon::Slice)]),
+    Group::tools(
+        "frame",
+        tr_noop("Frame tools"),
+        &[(ToolId::Frame, Icon::Frame), (ToolId::Section, Icon::Section), (ToolId::Slice, Icon::Slice), (ToolId::Categories, Icon::Categories)],
+    ),
     Group::tools(
         "shape",
         tr_noop("Shape tools"),
@@ -285,6 +289,9 @@ fn mode_switcher(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) {
         crate::RightTab::Design if app.session.tool.tool == ToolId::Pencil => 0,
         crate::RightTab::Design => 1,
         crate::RightTab::Prototype => 2,
+        // The Categories tab (Fase C stub) lives in the Design context; the switcher has no mode
+        // of its own until C3.
+        crate::RightTab::Categories => 1,
         crate::RightTab::Inspect => 3,
     };
     let seg = Rect::from_min_size(pos2(x, cy - TOOL_CELL / 2.0), vec2(4.0 * TOOL_CELL, TOOL_CELL));

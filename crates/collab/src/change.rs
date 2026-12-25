@@ -185,6 +185,7 @@ node_props! {
     Board => board,
     FrameKind => frame_kind,
     StateFrame => state_frame,
+    Category => category,
 }
 
 /// A document-level property. Lists of entries with ids (styles, comments, variable collections,

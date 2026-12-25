@@ -327,6 +327,14 @@ fn draw(p: &P, icon: Icon) {
             p.poly(&[(13.5, 2.5), (5.0, 8.0), (8.0, 11.0)], true);
             p.fill(&capsule((2.8, 13.2), (5.9, 10.1), 1.3));
         }
+        Categories => {
+            // A 2×2 grid of category cells with the last one filled: a set of categories. Original
+            // mark drawn from the same primitives as the row (outlined rects + one solid).
+            p.rect(2.5, 2.5, 7.0, 7.0, 1.0);
+            p.rect(9.0, 2.5, 13.5, 7.0, 1.0);
+            p.rect(2.5, 9.0, 7.0, 13.5, 1.0);
+            p.fill_rect(9.0, 9.0, 13.5, 13.5, 1.0);
+        }
         Bend => {
             bend(p);
         }

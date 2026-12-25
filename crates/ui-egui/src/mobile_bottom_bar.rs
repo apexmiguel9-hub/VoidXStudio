@@ -62,15 +62,22 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, t: &Tokens, avail_h: f32) {
 /// The navigation row: the four destinations and the collapse chevron.
 fn nav_row(app: &mut FigApp, ui: &mut Ui, t: &Tokens, rect: Rect) {
     let (nav, _) = ui.allocate_exact_size(vec2(rect.width(), NAV_H), Sense::hover());
-    let cells = (nav.width() - CHEV_W).max(0.0) / 4.0;
+    let cells = (nav.width() - CHEV_W).max(0.0) / 5.0;
     let open = app.ui.mobile_panel;
     let active = [
         open == Some(MobilePanel::Left) && app.ui.left_tab == LeftTab::File,
         open == Some(MobilePanel::Left) && app.ui.left_tab == LeftTab::Assets,
         open == Some(MobilePanel::Right) && app.ui.right_tab == crate::RightTab::Design,
         open == Some(MobilePanel::Right) && app.ui.right_tab == crate::RightTab::Prototype,
+        open == Some(MobilePanel::Right) && app.ui.right_tab == crate::RightTab::Categories,
     ];
-    let dests = [(Icon::Layers, tr("Layers")), (Icon::Assets, tr("Assets")), (Icon::Frame, tr("Design")), (Icon::Prototype, tr("Prototype"))];
+    let dests = [
+        (Icon::Layers, tr("Layers")),
+        (Icon::Assets, tr("Assets")),
+        (Icon::Frame, tr("Design")),
+        (Icon::Prototype, tr("Prototype")),
+        (Icon::Categories, tr("Categories")),
+    ];
     let mut picked = None;
     for (i, (icon, label)) in dests.into_iter().enumerate() {
         let r = Rect::from_min_size(pos2(nav.min.x + i as f32 * cells, nav.min.y), vec2(cells, NAV_H));
@@ -147,9 +154,13 @@ fn nav_row(app: &mut FigApp, ui: &mut Ui, t: &Tokens, rect: Rect) {
             app.ui.right_tab = crate::RightTab::Prototype;
             app.ui.mobile_panel = Some(MobilePanel::Right);
         }
+        Some(4) if !active[4] => {
+            app.ui.right_tab = crate::RightTab::Categories;
+            app.ui.mobile_panel = Some(MobilePanel::Right);
+        }
         // Selecting the open destination closes the sheet, as the old side buttons did. `Some(_)`
         // covers the guarded arms' fall-through (the active destination) — `picked` is only ever
-        // 0..=3 or None, and closing on any other value would be harmless anyway.
+        // 0..=4 or None, and closing on any other value would be harmless anyway.
         Some(_) => {
             app.ui.mobile_prev = open;
             app.ui.mobile_panel = None;

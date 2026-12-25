@@ -106,9 +106,9 @@ fn nav_y0(size: egui::Vec2) -> f32 {
     size.y - (NAV_H + sheet_height(size.y - crate::tabs::HEIGHT))
 }
 
-/// The middle of navigation destination `i` (0 Layers, 1 Assets, 2 Design, 3 Prototype).
+/// The middle of navigation destination `i` (0 Layers, 1 Assets, 2 Design, 3 Prototype, 4 Categories).
 fn dest(size: egui::Vec2, i: usize) -> Pos2 {
-    let cells = (size.x - CHEV_W).max(0.0) / 4.0;
+    let cells = (size.x - CHEV_W).max(0.0) / 5.0;
     pos2((i as f32 + 0.5) * cells, nav_y0(size) + NAV_H / 2.0)
 }
 
@@ -117,12 +117,12 @@ fn chevron(size: egui::Vec2) -> Pos2 {
     pos2(size.x - CHEV_W / 2.0, nav_y0(size) + NAV_H / 2.0)
 }
 
-/// The bottom navigation shows its four destinations, the toolbar stays visible, and no panel is
+/// The bottom navigation shows its five destinations, the toolbar stays visible, and no panel is
 /// open yet.
 #[test]
-fn the_bottom_navigation_shows_four_destinations_and_the_toolbar_stays() {
+fn the_bottom_navigation_shows_five_destinations_and_the_toolbar_stays() {
     let mut u = Ui::new(PHONE);
-    for label in ["Layers", "Assets", "Design", "Prototype"] {
+    for label in ["Layers", "Assets", "Design", "Prototype", "Categories"] {
         assert!(u.has(label), "no {label:?} destination in the bottom navigation");
     }
     assert!(u.has_prefix("Move"), "the floating toolbar is visible with the sheet closed");

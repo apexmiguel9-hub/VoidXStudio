@@ -1160,6 +1160,38 @@ fn state_frame_delta_round_trips() {
 }
 
 #[test]
+fn category_round_trips_and_none_is_omitted_when_saved() {
+    let mut d = Document::new("x");
+    let p = page(&d);
+    let f = d.create(p, NodeKind::Frame, "None", 100.0, 50.0, 400.0, 300.0).unwrap();
+    // None is the default and is left out of the save — a saved neutral container is byte-identical
+    // to one from before the field existed.
+    let v = serde_json::to_value(d.node(f).unwrap()).unwrap();
+    assert!(v.get("category").is_none(), "a None category must not be saved");
+    assert_eq!(serde_json::from_value::<Node>(v).unwrap().category, NodeCategory::None);
+    // A non-default category round-trips through its camelCase id.
+    d.get_mut(f).unwrap().category = NodeCategory::Button;
+    let v = serde_json::to_value(d.node(f).unwrap()).unwrap();
+    assert_eq!(v["category"], serde_json::json!("button"));
+    assert_eq!(serde_json::from_value::<Node>(v).unwrap().category, NodeCategory::Button);
+    d.get_mut(f).unwrap().category = NodeCategory::Scroll;
+    let v = serde_json::to_value(d.node(f).unwrap()).unwrap();
+    assert_eq!(v["category"], serde_json::json!("scroll"));
+}
+
+#[test]
+fn a_node_saved_before_category_existed_loads_as_none() {
+    // The shape an older build saved: a node with no `category` at all. It loads as None, the
+    // backward-compatible fallback — legacy containers keep behaving as neutral.
+    let mut d = Document::new("x");
+    let p = page(&d);
+    let f = d.create(p, NodeKind::Frame, "Frame 1", 0.0, 0.0, 100.0, 100.0).unwrap();
+    let legacy = serde_json::to_value(d.node(f).unwrap()).unwrap();
+    assert!(legacy.get("category").is_none());
+    assert_eq!(serde_json::from_value::<Node>(legacy).unwrap().category, NodeCategory::None);
+}
+
+#[test]
 fn screen_frame_names_count_from_the_kind_base() {
     let d = Document::new("x");
     assert_eq!(d.next_name("Screen Frame"), "Screen Frame 1");

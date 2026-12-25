@@ -1,7 +1,7 @@
 //! Creating nodes.
 
 use figcraft_color::{ImageFilters, ImageScaleMode, Paint};
-use figcraft_doc::{Document, FrameKind, Node, NodeId, NodeKind, StateFrameData, StrokeCap, TextAutoResize, TextData, VectorNetwork};
+use figcraft_doc::{Document, FrameKind, Node, NodeId, NodeCategory, NodeKind, StateFrameData, StrokeCap, TextAutoResize, TextData, VectorNetwork};
 use figcraft_geom::Point;
 use serde_json::{Value, json};
 
@@ -165,6 +165,36 @@ pub fn specs() -> Vec<CommandSpec> {
                     }
                     if kind == FrameKind::StateFrame && n.state_frame.is_none() {
                         n.state_frame = Some(StateFrameData::default());
+                    }
+                }
+                ok()
+            }
+        ),
+        spec!(
+            "frame.setCategory",
+            "Set category",
+            "{ids, category (none | button | scroll | panel | overlay)} — the semantic category of a frame container (Fase C, the Categories tool). Scroll turns on clipping with vertical overflow so long content stays inside; the node's name is left as the user set it",
+            true,
+            |s, p| {
+                let ids = req_targets("frame.setCategory", s, p)?;
+                let category = match string(p, "category").as_deref() {
+                    Some("none") => NodeCategory::None,
+                    Some("button") => NodeCategory::Button,
+                    Some("scroll") => NodeCategory::Scroll,
+                    Some("panel") => NodeCategory::Panel,
+                    Some("overlay") => NodeCategory::Overlay,
+                    _ => return Err(bad("frame.setCategory", "`category` must be none, button, scroll, panel or overlay")),
+                };
+                let doc = s.doc_mut()?;
+                for i in ids {
+                    let n = doc.get_mut(i)?;
+                    if !matches!(n.kind, NodeKind::Frame) {
+                        return Err(bad("frame.setCategory", "the category only applies to frames"));
+                    }
+                    n.category = category;
+                    if category == NodeCategory::Scroll {
+                        n.clip = true;
+                        n.overflow = figcraft_doc::proto::Overflow::Vertical;
                     }
                 }
                 ok()

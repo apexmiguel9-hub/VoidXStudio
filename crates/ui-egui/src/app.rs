@@ -464,6 +464,7 @@ pub(crate) fn right_tab_label(tab: RightTab) -> &'static str {
     match tab {
         RightTab::Design => i18n::tr("Design"),
         RightTab::Prototype => i18n::tr("Prototype"),
+        RightTab::Categories => i18n::tr("Categories"),
         RightTab::Inspect => i18n::tr("Developer Mode"),
     }
 }

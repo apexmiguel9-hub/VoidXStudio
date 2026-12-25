@@ -37,6 +37,8 @@ icons! {
     Frame,
     Section,
     Slice,
+    /// The Categories tool's container: a 2×2 grid of category cells, one filled.
+    Categories,
     Rectangle,
     Line,
     Arrow,

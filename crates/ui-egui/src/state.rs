@@ -2,6 +2,8 @@
 pub enum RightTab {
     Design,
     Prototype,
+    /// The Categories tab (Fase C): a stub until C3 fills in the category browser.
+    Categories,
     Inspect,
 }
 

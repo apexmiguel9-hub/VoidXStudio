@@ -745,3 +745,28 @@ fn frame_set_kind_renames_an_auto_name_but_keeps_a_custom_one() {
     assert_eq!(s.doc().unwrap().node(hid).unwrap().name, "Home");
     assert_eq!(s.doc().unwrap().node(hid).unwrap().frame_kind, figcraft_doc::FrameKind::Launcher);
 }
+
+#[test]
+fn frame_set_category_types_a_container_and_scroll_clips() {
+    let mut s = sess();
+    let r = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100})).unwrap();
+    let fid = id(&r);
+    // A fresh frame is a neutral container (no category).
+    assert_eq!(s.doc().unwrap().node(fid).unwrap().category, figcraft_doc::NodeCategory::None);
+    // Setting a category stores it and leaves the name as the user set it.
+    s.execute("frame.setCategory", &json!({"ids": [fid], "category": "button"})).unwrap();
+    let n = s.doc().unwrap().node(fid).unwrap();
+    assert_eq!(n.category, figcraft_doc::NodeCategory::Button);
+    assert_eq!(n.name, "Screen Frame 1", "changing the category does not rename the node");
+    // Scroll turns on vertical overflow so long content stays inside the container.
+    s.execute("frame.setCategory", &json!({"ids": [fid], "category": "scroll"})).unwrap();
+    let n = s.doc().unwrap().node(fid).unwrap();
+    assert_eq!(n.category, figcraft_doc::NodeCategory::Scroll);
+    assert!(n.clip, "a scroll container clips its content");
+    assert_eq!(n.overflow, figcraft_doc::proto::Overflow::Vertical);
+    // An unknown category is rejected, and the category only applies to frames.
+    assert!(s.execute("frame.setCategory", &json!({"ids": [fid], "category": "nope"})).is_err());
+    let r2 = s.execute("node.create", &json!({"type": "rectangle", "x": 0, "y": 0, "width": 10, "height": 10})).unwrap();
+    let rid = id(&r2);
+    assert!(s.execute("frame.setCategory", &json!({"ids": [rid], "category": "button"})).is_err());
+}
