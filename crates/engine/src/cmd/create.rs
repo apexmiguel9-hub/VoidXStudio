@@ -149,7 +149,20 @@ pub fn specs() -> Vec<CommandSpec> {
                     if !matches!(n.kind, NodeKind::Frame) {
                         return Err(bad("frame.setKind", "the frame type only applies to frames"));
                     }
+                    let previous = n.frame_kind;
                     n.frame_kind = kind;
+                    // While the name is still the auto-generated one for the previous type, follow the
+                    // new type in it ("Screen Frame 1" becomes "Secondary Screen 1") so the canvas
+                    // label tracks the kind; a name the user typed is left untouched.
+                    let renamed = n
+                        .name
+                        .strip_prefix(previous.label())
+                        .and_then(|rest| rest.strip_prefix(' '))
+                        .filter(|number| number.parse::<u64>().is_ok())
+                        .map(|number| format!("{} {}", kind.label(), number));
+                    if let Some(new_name) = renamed {
+                        n.name = new_name;
+                    }
                     if kind == FrameKind::StateFrame && n.state_frame.is_none() {
                         n.state_frame = Some(StateFrameData::default());
                     }

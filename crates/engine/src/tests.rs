@@ -727,3 +727,21 @@ fn frame_set_kind_changes_the_type_and_scaffolds_a_state_frame() {
     // An unknown kind is rejected.
     assert!(s.execute("frame.setKind", &json!({"ids": [fid], "kind": "nope"})).is_err());
 }
+
+#[test]
+fn frame_set_kind_renames_an_auto_name_but_keeps_a_custom_one() {
+    let mut s = sess();
+    let r = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100})).unwrap();
+    let fid = id(&r);
+    // A fresh frame is auto-named "Screen Frame 1"; changing its kind follows the name, so the
+    // canvas label (which reads the name live) tracks the type.
+    assert_eq!(s.doc().unwrap().node(fid).unwrap().name, "Screen Frame 1");
+    s.execute("frame.setKind", &json!({"ids": [fid], "kind": "secondaryScreen"})).unwrap();
+    assert_eq!(s.doc().unwrap().node(fid).unwrap().name, "Secondary Screen 1");
+    // A name the user typed is respected — the kind still changes, the name stays.
+    let r2 = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100, "name": "Home"})).unwrap();
+    let hid = id(&r2);
+    s.execute("frame.setKind", &json!({"ids": [hid], "kind": "launcher"})).unwrap();
+    assert_eq!(s.doc().unwrap().node(hid).unwrap().name, "Home");
+    assert_eq!(s.doc().unwrap().node(hid).unwrap().frame_kind, figcraft_doc::FrameKind::Launcher);
+}
