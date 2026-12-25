@@ -1144,10 +1144,14 @@ fn state_frame_delta_round_trips() {
     let p = page(&d);
     let target = d.create(p, NodeKind::Rectangle, "Toggle", 0.0, 0.0, 40.0, 40.0).unwrap();
     let f = d.create(p, NodeKind::Frame, "State Frame 1", 0.0, 0.0, 40.0, 40.0).unwrap();
-    let mut data = StateFrameData::default();
-    data.target_node_id = Some(target);
-    data.overrides.opacity = Some(0.4);
-    data.overrides.text = Some("OFF".to_string());
+    let data = StateFrameData {
+        target_node_id: Some(target),
+        overrides: StateOverrides {
+            opacity: Some(0.4),
+            text: Some("OFF".to_string()),
+            ..Default::default()
+        },
+    };
     d.get_mut(f).unwrap().state_frame = Some(data);
     let v = serde_json::to_value(d.node(f).unwrap()).unwrap();
     assert_eq!(v["frameKind"], serde_json::json!("stateFrame"));
