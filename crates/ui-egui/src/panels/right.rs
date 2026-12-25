@@ -5,7 +5,7 @@ use std::sync::Arc;
 use egui::{Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use figcraft_color::{BlendMode, Paint, PaintKind};
 use figcraft_doc::{
-    Blur, BlurType, BoolOp, Brush, Document, Effect, EffectKind, ExportFormat, ExportSetting, Glass, GridAlign, GridKind, LayoutGrid,
+    Blur, BlurType, BoolOp, Brush, Document, Effect, EffectKind, ExportFormat, ExportSetting, FrameKind, Glass, GridAlign, GridKind, LayoutGrid,
     MAX_BLUR_RADIUS, MaskType, Node, NodeId, NodeKind, Noise, NoiseMode, Shadow, StrokeAlign, StrokeCap, StrokeJoin, StrokeProps, Texture,
     VariableType, WidthPoint, WidthPreset, WidthProfile,
 };
@@ -303,11 +303,39 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
     effects(app, ui, &shown, &sel);
     widgets::separator(ui);
     crate::selection_colors::section(app, ui, &shown, &sel);
+    if frame_kind_section(app, ui, &shown, &sel) {
+        widgets::separator(ui);
+    }
     if crate::selection_cache::every(&shown, &sel, |n| n.kind.is_frame_like()) {
         grids(app, ui, &shown, &sel);
         widgets::separator(ui);
     }
     crate::export_panel::section(app, ui, &shown, &sel);
+}
+
+/// The frame-type selector (Fase B1): shown when the selection holds frames, it sets their semantic
+/// type through the `frame.setKind` command. Picking State Frame also scaffolds its (empty) delta;
+/// the visual delta editor is a later step, so only the model carries the whitelist for now.
+fn frame_kind_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) -> bool {
+    let frame_ids: Vec<NodeId> = sel.iter().copied().filter(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, NodeKind::Frame))).collect();
+    let Some(current) = frame_ids.first().and_then(|i| doc.node(*i)).map(|n| n.frame_kind) else {
+        return false;
+    };
+    widgets::section_header(ui, tr("Frame type"), &[], false);
+    row(ui, 32.0, |ui| {
+        let resp = widgets::dropdown(ui, current.label(), 150.0, None);
+        menu_popup(&resp).show(|ui| {
+            for kind in [FrameKind::Screen, FrameKind::SecondaryScreen, FrameKind::StateFrame, FrameKind::Launcher] {
+                if menu_item(ui, kind.label(), "") {
+                    if kind != current {
+                        app.run("frame.setKind", json!({"ids": frame_ids.clone(), "kind": kind}));
+                    }
+                    ui.close();
+                }
+            }
+        });
+    });
+    true
 }
 
 /// Draw the page section: background and colour profile, local variables/styles, and the
