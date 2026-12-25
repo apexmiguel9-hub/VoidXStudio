@@ -1146,11 +1146,7 @@ fn state_frame_delta_round_trips() {
     let f = d.create(p, NodeKind::Frame, "State Frame 1", 0.0, 0.0, 40.0, 40.0).unwrap();
     let data = StateFrameData {
         target_node_id: Some(target),
-        overrides: StateOverrides {
-            opacity: Some(0.4),
-            text: Some("OFF".to_string()),
-            ..Default::default()
-        },
+        overrides: StateOverrides { opacity: Some(0.4), text: Some("OFF".to_string()), ..Default::default() },
     };
     d.get_mut(f).unwrap().state_frame = Some(data);
     let v = serde_json::to_value(d.node(f).unwrap()).unwrap();
