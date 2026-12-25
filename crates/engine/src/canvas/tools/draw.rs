@@ -3,6 +3,7 @@ use super::pen::take_enclosed;
 use super::{
     Affine, Cursor, Gesture, Node, NodeId, NodeKind, Point, PointerEvent, Rect, Result, Session, StrokeCap, Targets, ToolId, Vec2, frame_at, textedit,
 };
+use figcraft_doc::FrameKind;
 
 impl Session {
     pub(super) fn draw_down(&mut self, ev: &PointerEvent) -> Result<()> {
@@ -56,7 +57,7 @@ impl Session {
             }
             let pw = doc.world_transform(parent);
             let (kind, base) = match tool {
-                ToolId::Frame => (NodeKind::Frame, "Frame"),
+                ToolId::Frame => (NodeKind::Frame, FrameKind::Screen.name_base()),
                 ToolId::Section => (NodeKind::Section { contents_hidden: false }, "Section"),
                 ToolId::Slice => (NodeKind::Slice, "Slice"),
                 ToolId::Rectangle => (NodeKind::Rectangle, "Rectangle"),

@@ -1,7 +1,7 @@
 //! Creating nodes.
 
 use figcraft_color::{ImageFilters, ImageScaleMode, Paint};
-use figcraft_doc::{Document, Node, NodeId, NodeKind, StrokeCap, TextAutoResize, TextData, VectorNetwork};
+use figcraft_doc::{Document, FrameKind, Node, NodeId, NodeKind, StateFrameData, StrokeCap, TextAutoResize, TextData, VectorNetwork};
 use figcraft_geom::Point;
 use serde_json::{Value, json};
 
@@ -129,6 +129,34 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!("frame.presets", "List frame presets", "{}", false, |_, _| {
             Ok(Value::Array(FRAME_PRESETS.iter().map(|(c, n, w, h)| json!({"category": c, "name": n, "width": w, "height": h})).collect()))
         }),
+        spec!(
+            "frame.setKind",
+            "Set frame type",
+            "{ids, kind (screen | secondaryScreen | stateFrame | launcher)} — the semantic type of a frame (Fase B1). A state frame anchors to a target node and stores only its delta (the visual delta editor is a later step)",
+            true,
+            |s, p| {
+                let ids = req_targets("frame.setKind", s, p)?;
+                let kind = match string(p, "kind").as_deref() {
+                    Some("screen") => FrameKind::Screen,
+                    Some("secondaryScreen") | Some("secondary_screen") => FrameKind::SecondaryScreen,
+                    Some("stateFrame") | Some("state_frame") => FrameKind::StateFrame,
+                    Some("launcher") => FrameKind::Launcher,
+                    _ => return Err(bad("frame.setKind", "`kind` must be screen, secondaryScreen, stateFrame or launcher")),
+                };
+                let doc = s.doc_mut()?;
+                for i in ids {
+                    let n = doc.get_mut(i)?;
+                    if !matches!(n.kind, NodeKind::Frame) {
+                        return Err(bad("frame.setKind", "the frame type only applies to frames"));
+                    }
+                    n.frame_kind = kind;
+                    if kind == FrameKind::StateFrame && n.state_frame.is_none() {
+                        n.state_frame = Some(StateFrameData::default());
+                    }
+                }
+                ok()
+            }
+        ),
     ]
 }
 
@@ -341,7 +369,10 @@ pub fn create(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
         if matches!(base, "Frame" | "Section" | "Component" | "Group") {
-            s.doc().map(|d| d.next_name(base)).unwrap_or_else(|_| base.to_string())
+            // New frames are Screens by default (Fase B1), so they are named from the frame kind:
+            // "Screen Frame 1", "Screen Frame 2", … Legacy "Frame N" names keep their own counter.
+            let name_base = if base == "Frame" { FrameKind::Screen.name_base() } else { base };
+            s.doc().map(|d| d.next_name(name_base)).unwrap_or_else(|_| name_base.to_string())
         } else {
             base.to_string()
         }

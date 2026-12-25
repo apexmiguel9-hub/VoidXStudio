@@ -701,3 +701,29 @@ fn damaged_sketch_data_fails_without_panicking() {
         }
     }
 }
+
+#[test]
+fn new_frames_are_named_screen_frame_and_default_to_the_screen_kind() {
+    let mut s = sess();
+    let r = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100})).unwrap();
+    let fid = id(&r);
+    let n = s.doc().unwrap().node(fid).unwrap();
+    assert_eq!(n.name, "Screen Frame 1");
+    assert_eq!(n.frame_kind, figcraft_doc::FrameKind::Screen);
+    // The next frame keeps the counter going.
+    let r2 = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100})).unwrap();
+    assert_eq!(s.doc().unwrap().node(id(&r2)).unwrap().name, "Screen Frame 2");
+}
+
+#[test]
+fn frame_set_kind_changes_the_type_and_scaffolds_a_state_frame() {
+    let mut s = sess();
+    let r = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100})).unwrap();
+    let fid = id(&r);
+    s.execute("frame.setKind", &json!({"ids": [fid], "kind": "stateFrame"})).unwrap();
+    let n = s.doc().unwrap().node(fid).unwrap();
+    assert_eq!(n.frame_kind, figcraft_doc::FrameKind::StateFrame);
+    assert!(n.state_frame.is_some(), "a state frame gets its delta scaffold");
+    // An unknown kind is rejected.
+    assert!(s.execute("frame.setKind", &json!({"ids": [fid], "kind": "nope"})).is_err());
+}
