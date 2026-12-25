@@ -183,6 +183,8 @@ node_props! {
     DevResources => dev_resources,
     Measurements => measurements,
     Board => board,
+    FrameKind => frame_kind,
+    StateFrame => state_frame,
 }
 
 /// A document-level property. Lists of entries with ids (styles, comments, variable collections,

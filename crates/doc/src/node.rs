@@ -5,12 +5,12 @@ use crate::props::{
     AutoLayout, ChildLayout, Constraints, Corners, Effect, EffectKind, ExportSetting, LayoutGrid, SPREAD_MITER_LIMIT, StrokeAlign, StrokeCap,
     StrokeProps,
 };
-use crate::proto::{Interaction, Overflow, ScrollPosition};
+use crate::proto::{Interaction, Overflow, ScrollPosition, Transition};
 use crate::styles::{CollectionId, ModeId, StyleRefs, VariableId};
 use crate::text::TextData;
 use crate::vector::VectorNetwork;
 use figcraft_color::{BlendMode, Color, Paint};
-use figcraft_geom::Affine;
+use figcraft_geom::{Affine, Point};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -440,6 +440,100 @@ impl NodeKind {
     }
 }
 
+/// The semantic type of a [`NodeKind::Frame`] (Fase B1 — the categories/IR roadmap). A frame is one
+/// of these; the type drives its default name, the Design panel's selector and what the tooling
+/// offers around it. Documents saved before this field existed carry none and load as
+/// [`FrameKind::Screen`], so every legacy frame keeps loading and behaving as a plain screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FrameKind {
+    /// A top-level screen — the default every new frame is, and what a legacy frame reads as.
+    #[default]
+    Screen,
+    /// A secondary screen: a navigable destination other than the entry screen.
+    SecondaryScreen,
+    /// A state variant of an element (ON/OFF, pressed, disabled …). It anchors to a target node and
+    /// stores only the properties it changes (see [`StateFrameData`]), never a full tree clone.
+    StateFrame,
+    /// A launch / pre-entry screen shown before the app proper.
+    Launcher,
+}
+
+impl FrameKind {
+    /// True for the default kind, so the field stays out of saved documents.
+    pub fn is_screen(&self) -> bool {
+        matches!(self, FrameKind::Screen)
+    }
+
+    /// The human label (Design panel, layers, default naming).
+    pub fn label(self) -> &'static str {
+        match self {
+            FrameKind::Screen => "Screen Frame",
+            FrameKind::SecondaryScreen => "Secondary Screen",
+            FrameKind::StateFrame => "State Frame",
+            FrameKind::Launcher => "Launcher",
+        }
+    }
+
+    /// The base [`crate::Doc::next_name`] counts from when a node of this kind is created
+    /// ("Screen Frame 1", "Secondary Screen 2", …).
+    pub fn name_base(self) -> &'static str {
+        self.label()
+    }
+}
+
+/// A State Frame's delta: the node it anchors to and the only properties it overrides against that
+/// target. The visual delta editor is a later step; the model carries the whitelist now so a state
+/// frame's intent round-trips through saved documents untouched.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StateFrameData {
+    /// The node whose state this frame is a variant of. `None` until the state frame is anchored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_node_id: Option<NodeId>,
+    /// Only what changes against the target — never a full clone of its tree.
+    #[serde(default, skip_serializing_if = "StateOverrides::is_empty")]
+    pub overrides: StateOverrides,
+}
+
+impl StateFrameData {
+    /// True when the state frame anchors to nothing and overrides nothing.
+    pub fn is_empty(&self) -> bool {
+        self.target_node_id.is_none() && self.overrides.is_empty()
+    }
+}
+
+/// The whitelisted per-property overrides a [`FrameKind::StateFrame`] may store against its target.
+/// Each stays `None` when the state leaves that property at the target's own value.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StateOverrides {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<Paint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke: Option<StrokeProps>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<Point>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<Transition>,
+}
+
+impl StateOverrides {
+    /// True when no property is overridden (so the field stays out of saved documents).
+    pub fn is_empty(&self) -> bool {
+        self.text.is_none()
+            && self.fill.is_none()
+            && self.stroke.is_none()
+            && self.opacity.is_none()
+            && self.offset.is_none()
+            && self.transition.is_none()
+    }
+}
+
 /// One node of the scene graph.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Node {
@@ -563,6 +657,15 @@ pub struct Node {
     /// On a board: what this object is (a sticky note, a connector, a stamp…).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub board: Option<crate::BoardItem>,
+    /// The semantic type of a Frame node (Fase B1). Only meaningful when `kind` is Frame; a saved
+    /// document from before this field defaults to [`FrameKind::Screen`], so legacy frames load as
+    /// plain screens and keep behaving as before.
+    #[serde(default, skip_serializing_if = "FrameKind::is_screen")]
+    pub frame_kind: FrameKind,
+    /// A State Frame's delta (Fase B1): its anchor target and the only properties it overrides.
+    /// Present only on State Frame nodes; `None` everywhere else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_frame: Option<StateFrameData>,
 }
 
 pub(crate) fn yes() -> bool {
@@ -746,6 +849,8 @@ impl Node {
             dev_resources: Vec::new(),
             measurements: Vec::new(),
             board: None,
+            frame_kind: FrameKind::default(),
+            state_frame: None,
         }
     }
 

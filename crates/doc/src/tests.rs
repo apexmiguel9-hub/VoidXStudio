@@ -1108,3 +1108,68 @@ fn remove_children_removes_every_subtree_and_keeps_the_parent() {
     assert!(!doc.contains(inner) && !doc.contains(leaf));
     assert!(doc.get(frame).unwrap().children.is_empty());
 }
+
+#[test]
+fn frame_kind_round_trips_and_screen_is_omitted_when_saved() {
+    let mut d = Document::new("x");
+    let p = page(&d);
+    let f = d.create(p, NodeKind::Frame, "Screen Frame 1", 100.0, 50.0, 400.0, 300.0).unwrap();
+    // Screen is the default and is left out of the save — so a saved Screen frame is byte-identical
+    // to one from before the field existed.
+    let v = serde_json::to_value(d.node(f).unwrap()).unwrap();
+    assert!(v.get("frameKind").is_none(), "a Screen frame must not be saved with a type");
+    assert_eq!(serde_json::from_value::<Node>(v).unwrap().frame_kind, FrameKind::Screen);
+    // A non-default kind round-trips through its camelCase id.
+    d.get_mut(f).unwrap().frame_kind = FrameKind::SecondaryScreen;
+    let v = serde_json::to_value(d.node(f).unwrap()).unwrap();
+    assert_eq!(v["frameKind"], serde_json::json!("secondaryScreen"));
+    assert_eq!(serde_json::from_value::<Node>(v).unwrap().frame_kind, FrameKind::SecondaryScreen);
+}
+
+#[test]
+fn a_frame_saved_before_frame_kind_existed_loads_as_screen() {
+    // The shape an older build saved: a frame node with no `frameKind` at all. It loads as Screen,
+    // the backward-compatible fallback — legacy frames keep behaving as plain screens.
+    let mut d = Document::new("x");
+    let p = page(&d);
+    let f = d.create(p, NodeKind::Frame, "Frame 1", 0.0, 0.0, 100.0, 100.0).unwrap();
+    let legacy = serde_json::to_value(d.node(f).unwrap()).unwrap();
+    assert!(legacy.get("frameKind").is_none());
+    assert_eq!(serde_json::from_value::<Node>(legacy).unwrap().frame_kind, FrameKind::Screen);
+}
+
+#[test]
+fn state_frame_delta_round_trips() {
+    let mut d = Document::new("x");
+    let p = page(&d);
+    let target = d.create(p, NodeKind::Rectangle, "Toggle", 0.0, 0.0, 40.0, 40.0).unwrap();
+    let f = d.create(p, NodeKind::Frame, "State Frame 1", 0.0, 0.0, 40.0, 40.0).unwrap();
+    let mut data = StateFrameData::default();
+    data.target_node_id = Some(target);
+    data.overrides.opacity = Some(0.4);
+    data.overrides.text = Some("OFF".to_string());
+    d.get_mut(f).unwrap().state_frame = Some(data);
+    let v = serde_json::to_value(d.node(f).unwrap()).unwrap();
+    assert_eq!(v["frameKind"], serde_json::json!("stateFrame"));
+    let back: Node = serde_json::from_value(v).unwrap();
+    let sf = back.state_frame.unwrap();
+    assert_eq!(sf.target_node_id, Some(target));
+    assert_eq!(sf.overrides.opacity, Some(0.4));
+    assert_eq!(sf.overrides.text.as_deref(), Some("OFF"));
+    assert!(sf.overrides.fill.is_none());
+}
+
+#[test]
+fn screen_frame_names_count_from_the_kind_base() {
+    let d = Document::new("x");
+    assert_eq!(d.next_name("Screen Frame"), "Screen Frame 1");
+    let mut d = Document::new("x");
+    let p = page(&d);
+    d.create(p, NodeKind::Frame, "Screen Frame 1", 0.0, 0.0, 10.0, 10.0).unwrap();
+    d.create(p, NodeKind::Frame, "Screen Frame 4", 0.0, 0.0, 10.0, 10.0).unwrap();
+    // It counts the highest number used, not how many there are.
+    assert_eq!(d.next_name("Screen Frame"), "Screen Frame 5");
+    // The legacy "Frame N" counter is its own — old frames do not consume Screen Frame numbers.
+    d.create(p, NodeKind::Frame, "Frame 9", 0.0, 0.0, 10.0, 10.0).unwrap();
+    assert_eq!(d.next_name("Screen Frame"), "Screen Frame 5");
+}
