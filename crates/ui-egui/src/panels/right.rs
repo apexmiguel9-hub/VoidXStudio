@@ -323,11 +323,19 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
     crate::export_panel::section(app, ui, &shown, &sel);
 }
 
-/// The frame-type selector (Fase B1): shown when the selection holds frames, it sets their semantic
-/// type through the `frame.setKind` command. Picking State Frame also scaffolds its (empty) delta;
-/// the visual delta editor is a later step, so only the model carries the whitelist for now.
+/// The frame-type selector (Fase B1): shown when the selection holds *pure* frames (no category),
+/// it sets their semantic type through the `frame.setKind` command. Categorized containers are left
+/// to the Category selector below, so the two roles never mix. Picking State Frame also scaffolds
+/// its (empty) delta; the visual delta editor is a later step, so only the model carries the
+/// whitelist for now.
 fn frame_kind_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) -> bool {
-    let frame_ids: Vec<NodeId> = sel.iter().copied().filter(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, NodeKind::Frame))).collect();
+    // Only pure frames (no category) carry a screen role: a categorized container shows the
+    // Category selector instead, so screen roles and categories never mix in one panel (Fase C fix).
+    let frame_ids: Vec<NodeId> = sel
+        .iter()
+        .copied()
+        .filter(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, NodeKind::Frame) && n.category.is_none()))
+        .collect();
     let Some(current) = frame_ids.first().and_then(|i| doc.node(*i)).map(|n| n.frame_kind) else {
         return false;
     };

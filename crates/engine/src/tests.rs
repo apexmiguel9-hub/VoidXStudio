@@ -770,3 +770,24 @@ fn frame_set_category_types_a_container_and_scroll_clips() {
     let rid = id(&r2);
     assert!(s.execute("frame.setCategory", &json!({"ids": [rid], "category": "button"})).is_err());
 }
+
+#[test]
+fn frame_set_category_follows_its_default_name_but_keeps_a_typed_one() {
+    let mut s = sess();
+    // A container named after its category follows the category when it changes ("Button" → "Scroll"
+    // → "Panel"), so the canvas and layers labels (which read the name live) stay in sync.
+    let r = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100, "name": "Button"})).unwrap();
+    let fid = id(&r);
+    s.execute("frame.setCategory", &json!({"ids": [fid], "category": "button"})).unwrap();
+    assert_eq!(s.doc().unwrap().node(fid).unwrap().name, "Button");
+    s.execute("frame.setCategory", &json!({"ids": [fid], "category": "scroll"})).unwrap();
+    assert_eq!(s.doc().unwrap().node(fid).unwrap().name, "Scroll", "the label follows the category while it is the default");
+    s.execute("frame.setCategory", &json!({"ids": [fid], "category": "panel"})).unwrap();
+    assert_eq!(s.doc().unwrap().node(fid).unwrap().name, "Panel");
+    // A name the user typed is respected — the category still changes, the name stays.
+    let r2 = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100, "name": "ON"})).unwrap();
+    let oid = id(&r2);
+    s.execute("frame.setCategory", &json!({"ids": [oid], "category": "panel"})).unwrap();
+    assert_eq!(s.doc().unwrap().node(oid).unwrap().name, "ON");
+    assert_eq!(s.doc().unwrap().node(oid).unwrap().category, figcraft_doc::NodeCategory::Panel);
+}

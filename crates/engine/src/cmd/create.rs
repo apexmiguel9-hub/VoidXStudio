@@ -173,7 +173,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "frame.setCategory",
             "Set category",
-            "{ids, category (none | button | scroll | panel | overlay)} — the semantic category of a frame container (Fase C, the Categories tool). Scroll turns on clipping with vertical overflow so long content stays inside; the node's name is left as the user set it",
+            "{ids, category (none | button | scroll | panel | overlay)} — the semantic category of a frame container (Fase C, the Categories tool). Scroll turns on clipping with vertical overflow so long content stays inside; a node still carrying its previous category's default name follows the new one (\"Button\" becomes \"Scroll\"), a name the user typed is kept",
             true,
             |s, p| {
                 let ids = req_targets("frame.setCategory", s, p)?;
@@ -191,7 +191,14 @@ pub fn specs() -> Vec<CommandSpec> {
                     if !matches!(n.kind, NodeKind::Frame) {
                         return Err(bad("frame.setCategory", "the category only applies to frames"));
                     }
+                    let previous = n.category;
                     n.category = category;
+                    // While the name is still the default for the previous category, follow the new
+                    // one in it ("Button" becomes "Scroll") so the canvas and layers labels (which
+                    // read the name live) track the category; a name the user typed is untouched.
+                    if n.name == previous.label() {
+                        n.name = category.label().to_string();
+                    }
                     if category == NodeCategory::Scroll {
                         n.clip = true;
                         n.overflow = figcraft_doc::proto::Overflow::Vertical;
