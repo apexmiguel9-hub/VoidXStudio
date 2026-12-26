@@ -356,11 +356,18 @@ fn frame_kind_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[Node
     true
 }
 
-/// The category selector (Fase C): shown when the selection holds frames, it sets their semantic
-/// category through the `frame.setCategory` command. Picking Scroll turns on clipping with vertical
-/// overflow so long content stays inside; the node's name is left as the user set it.
+/// The category selector (Fase C): shown when the selection holds *category containers* (a category
+/// is set), it sets their semantic category through the `frame.setCategory` command. Pure frames (no
+/// category) are left to the Frame type selector, so the two roles never mix in one panel. Picking
+/// Scroll turns on clipping with vertical overflow; going back to `None` clears it.
 fn category_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) -> bool {
-    let frame_ids: Vec<NodeId> = sel.iter().copied().filter(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, NodeKind::Frame))).collect();
+    // Only category containers (a category set) show this selector: a pure frame (category `None`)
+    // is a screen frame and shows the Frame type selector instead, so the two never mix (Fase C).
+    let frame_ids: Vec<NodeId> = sel
+        .iter()
+        .copied()
+        .filter(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, NodeKind::Frame) && !n.category.is_none()))
+        .collect();
     let Some(current) = frame_ids.first().and_then(|i| doc.node(*i)).map(|n| n.category) else {
         return false;
     };

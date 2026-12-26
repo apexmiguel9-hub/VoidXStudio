@@ -791,3 +791,43 @@ fn frame_set_category_follows_its_default_name_but_keeps_a_typed_one() {
     assert_eq!(s.doc().unwrap().node(oid).unwrap().name, "ON");
     assert_eq!(s.doc().unwrap().node(oid).unwrap().category, figcraft_doc::NodeCategory::Panel);
 }
+
+#[test]
+fn frame_type_and_category_are_mutually_exclusive() {
+    let mut s = sess();
+    // A frame with an assigned screen role cannot take a category.
+    let r = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100})).unwrap();
+    let fid = id(&r);
+    s.execute("frame.setKind", &json!({"ids": [fid], "kind": "launcher"})).unwrap();
+    assert!(
+        s.execute("frame.setCategory", &json!({"ids": [fid], "category": "button"})).is_err(),
+        "a Launcher frame must not take a category"
+    );
+    // A category container cannot take a screen role.
+    let r2 = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100})).unwrap();
+    let cid = id(&r2);
+    s.execute("frame.setCategory", &json!({"ids": [cid], "category": "button"})).unwrap();
+    assert!(
+        s.execute("frame.setKind", &json!({"ids": [cid], "kind": "launcher"})).is_err(),
+        "a categorized container must not take a frame type"
+    );
+    // Setting the category back to None returns it to a plain frame, which can take a role again.
+    s.execute("frame.setCategory", &json!({"ids": [cid], "category": "none"})).unwrap();
+    assert_eq!(s.doc().unwrap().node(cid).unwrap().category, figcraft_doc::NodeCategory::None);
+    s.execute("frame.setKind", &json!({"ids": [cid], "kind": "launcher"})).unwrap();
+    assert_eq!(s.doc().unwrap().node(cid).unwrap().frame_kind, figcraft_doc::FrameKind::Launcher);
+}
+
+#[test]
+fn leaving_scroll_clears_its_category_overflow() {
+    let mut s = sess();
+    let r = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100})).unwrap();
+    let fid = id(&r);
+    s.execute("frame.setCategory", &json!({"ids": [fid], "category": "scroll"})).unwrap();
+    assert_eq!(s.doc().unwrap().node(fid).unwrap().overflow, figcraft_doc::proto::Overflow::Vertical);
+    // Back to None: the scroll behaviour is cleared, leaving a plain frame (no overlapping role).
+    s.execute("frame.setCategory", &json!({"ids": [fid], "category": "none"})).unwrap();
+    let n = s.doc().unwrap().node(fid).unwrap();
+    assert_eq!(n.category, figcraft_doc::NodeCategory::None);
+    assert_eq!(n.overflow, figcraft_doc::proto::Overflow::None, "leaving Scroll clears its vertical overflow");
+}

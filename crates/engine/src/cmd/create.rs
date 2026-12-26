@@ -132,7 +132,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "frame.setKind",
             "Set frame type",
-            "{ids, kind (screen | secondaryScreen | stateFrame | launcher)} — the semantic type of a frame (Fase B1). A state frame anchors to a target node and stores only its delta (the visual delta editor is a later step)",
+            "{ids, kind (screen | secondaryScreen | stateFrame | launcher)} — the semantic type of a frame (Fase B1). A state frame anchors to a target node and stores only its delta (the visual delta editor is a later step). A categorized container cannot take a frame type — frame type and category are mutually exclusive",
             true,
             |s, p| {
                 let ids = req_targets("frame.setKind", s, p)?;
@@ -148,6 +148,11 @@ pub fn specs() -> Vec<CommandSpec> {
                     let n = doc.get_mut(i)?;
                     if !matches!(n.kind, NodeKind::Frame) {
                         return Err(bad("frame.setKind", "the frame type only applies to frames"));
+                    }
+                    // Mutual exclusion (Fase C): a category container is not a screen frame, so it
+                    // must not take a screen role. Set its category to None first.
+                    if n.category != NodeCategory::None {
+                        return Err(bad("frame.setKind", "a categorized container cannot take a frame type; set its category to None first"));
                     }
                     let previous = n.frame_kind;
                     n.frame_kind = kind;
@@ -173,7 +178,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "frame.setCategory",
             "Set category",
-            "{ids, category (none | button | scroll | panel | overlay)} — the semantic category of a frame container (Fase C, the Categories tool). Scroll turns on clipping with vertical overflow so long content stays inside; a node still carrying its previous category's default name follows the new one (\"Button\" becomes \"Scroll\"), a name the user typed is kept",
+            "{ids, category (none | button | scroll | panel | overlay)} — the semantic category of a frame container (Fase C, the Categories tool). Scroll turns on clipping with vertical overflow (cleared when leaving Scroll); a node still carrying its previous category's default name follows the new one, a typed name is kept. A frame with a screen role (secondary/state/launcher) cannot take a category — frame type and category are mutually exclusive",
             true,
             |s, p| {
                 let ids = req_targets("frame.setCategory", s, p)?;
@@ -191,6 +196,15 @@ pub fn specs() -> Vec<CommandSpec> {
                     if !matches!(n.kind, NodeKind::Frame) {
                         return Err(bad("frame.setCategory", "the category only applies to frames"));
                     }
+                    // Mutual exclusion (Fase C): a frame carrying an assigned screen role
+                    // (secondary/state/launcher) is a screen frame, not a category container, so it
+                    // must not take category effects. Set its frame type back to Screen first.
+                    if n.frame_kind != FrameKind::Screen {
+                        return Err(bad(
+                            "frame.setCategory",
+                            "a frame with a screen role (secondary/state/launcher) cannot take a category; set its frame type back to Screen first",
+                        ));
+                    }
                     let previous = n.category;
                     n.category = category;
                     // While the name is still the default for the previous category, follow the new
@@ -199,9 +213,18 @@ pub fn specs() -> Vec<CommandSpec> {
                     if n.name == previous.label() {
                         n.name = category.label().to_string();
                     }
-                    if category == NodeCategory::Scroll {
-                        n.clip = true;
-                        n.overflow = figcraft_doc::proto::Overflow::Vertical;
+                    match (previous, category) {
+                        // Scroll containers clip with vertical overflow so long content stays inside.
+                        (_, NodeCategory::Scroll) => {
+                            n.clip = true;
+                            n.overflow = figcraft_doc::proto::Overflow::Vertical;
+                        }
+                        // Leaving Scroll deactivates its category-driven clipping, so a node going
+                        // back to `None` (or another category) is a plain frame again (Fase C).
+                        (NodeCategory::Scroll, _) => {
+                            n.overflow = figcraft_doc::proto::Overflow::None;
+                        }
+                        _ => {}
                     }
                 }
                 ok()
