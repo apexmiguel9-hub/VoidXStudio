@@ -831,3 +831,24 @@ fn leaving_scroll_clears_its_category_overflow() {
     assert_eq!(n.category, figcraft_doc::NodeCategory::None);
     assert_eq!(n.overflow, figcraft_doc::proto::Overflow::None, "leaving Scroll clears its vertical overflow");
 }
+
+#[test]
+fn going_category_to_none_renames_a_default_name_back_to_its_frame_kind() {
+    let mut s = sess();
+    // A category container named after its category, going back to None, becomes a plain frame
+    // again and takes its frame kind's default name with the next free number.
+    let r = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100, "name": "Button"})).unwrap();
+    let fid = id(&r);
+    s.execute("frame.setCategory", &json!({"ids": [fid], "category": "button"})).unwrap();
+    assert_eq!(s.doc().unwrap().node(fid).unwrap().name, "Button");
+    s.execute("frame.setCategory", &json!({"ids": [fid], "category": "none"})).unwrap();
+    let n = s.doc().unwrap().node(fid).unwrap();
+    assert_eq!(n.category, figcraft_doc::NodeCategory::None);
+    assert_eq!(n.name, "Screen Frame 1", "a default category name becomes the frame kind's default name");
+    // A typed name is kept when the category goes to None.
+    let r2 = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100, "name": "ON"})).unwrap();
+    let oid = id(&r2);
+    s.execute("frame.setCategory", &json!({"ids": [oid], "category": "scroll"})).unwrap();
+    s.execute("frame.setCategory", &json!({"ids": [oid], "category": "none"})).unwrap();
+    assert_eq!(s.doc().unwrap().node(oid).unwrap().name, "ON", "a typed name survives going back to None");
+}

@@ -178,7 +178,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "frame.setCategory",
             "Set category",
-            "{ids, category (none | button | scroll | panel | overlay)} — the semantic category of a frame container (Fase C, the Categories tool). Scroll turns on clipping with vertical overflow (cleared when leaving Scroll); a node still carrying its previous category's default name follows the new one, a typed name is kept. A frame with a screen role (secondary/state/launcher) cannot take a category — frame type and category are mutually exclusive",
+            "{ids, category (none | button | scroll | panel | overlay)} — the semantic category of a frame container (Fase C, the Categories tool). Scroll turns on clipping with vertical overflow (cleared when leaving Scroll); a node still carrying its previous category's default name follows the new one — going back to `None` restores its frame kind's default name (e.g. \"Screen Frame N\") — and a typed name is kept. A frame with a screen role (secondary/state/launcher) cannot take a category — frame type and category are mutually exclusive",
             true,
             |s, p| {
                 let ids = req_targets("frame.setCategory", s, p)?;
@@ -192,27 +192,41 @@ pub fn specs() -> Vec<CommandSpec> {
                 };
                 let doc = s.doc_mut()?;
                 for i in ids {
+                    // Read + validate first: the immutable borrow ends before `next_name`, which also
+                    // borrows the document, so the two never overlap.
+                    let (base, current_name, previous) = {
+                        let n = doc.get(i)?;
+                        if !matches!(n.kind, NodeKind::Frame) {
+                            return Err(bad("frame.setCategory", "the category only applies to frames"));
+                        }
+                        // Mutual exclusion (Fase C): a frame carrying an assigned screen role
+                        // (secondary/state/launcher) is a screen frame, not a category container, so it
+                        // must not take category effects. Set its frame type back to Screen first.
+                        if n.frame_kind != FrameKind::Screen {
+                            return Err(bad(
+                                "frame.setCategory",
+                                "a frame with a screen role (secondary/state/launcher) cannot take a category; set its frame type back to Screen first",
+                            ));
+                        }
+                        (n.frame_kind.name_base(), n.name.clone(), n.category)
+                    };
+                    // Naming (Fase C): a node still carrying a category-generated name follows the new
+                    // category. Going to `None` turns it back into a plain frame, so it takes its frame
+                    // kind's default name with the next free number ("Screen Frame 3", named just like
+                    // the Frame tool names frames); a name the user typed is always kept. The canvas and
+                    // layers labels read the name live, so they follow on the repaint this edit causes.
+                    let new_name = if current_name == previous.label() {
+                        if category == NodeCategory::None {
+                            doc.next_name(base)
+                        } else {
+                            category.label().to_string()
+                        }
+                    } else {
+                        current_name
+                    };
                     let n = doc.get_mut(i)?;
-                    if !matches!(n.kind, NodeKind::Frame) {
-                        return Err(bad("frame.setCategory", "the category only applies to frames"));
-                    }
-                    // Mutual exclusion (Fase C): a frame carrying an assigned screen role
-                    // (secondary/state/launcher) is a screen frame, not a category container, so it
-                    // must not take category effects. Set its frame type back to Screen first.
-                    if n.frame_kind != FrameKind::Screen {
-                        return Err(bad(
-                            "frame.setCategory",
-                            "a frame with a screen role (secondary/state/launcher) cannot take a category; set its frame type back to Screen first",
-                        ));
-                    }
-                    let previous = n.category;
                     n.category = category;
-                    // While the name is still the default for the previous category, follow the new
-                    // one in it ("Button" becomes "Scroll") so the canvas and layers labels (which
-                    // read the name live) track the category; a name the user typed is untouched.
-                    if n.name == previous.label() {
-                        n.name = category.label().to_string();
-                    }
+                    n.name = new_name;
                     match (previous, category) {
                         // Scroll containers clip with vertical overflow so long content stays inside.
                         (_, NodeCategory::Scroll) => {
