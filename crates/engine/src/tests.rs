@@ -852,3 +852,24 @@ fn going_category_to_none_renames_a_default_name_back_to_its_frame_kind() {
     s.execute("frame.setCategory", &json!({"ids": [oid], "category": "none"})).unwrap();
     assert_eq!(s.doc().unwrap().node(oid).unwrap().name, "ON", "a typed name survives going back to None");
 }
+
+#[test]
+fn node_set_marks_an_icon_and_picks_its_backend() {
+    let mut s = sess();
+    let r = s.execute("node.create", &json!({"type": "vector", "x": 0, "y": 0, "width": 24, "height": 24})).unwrap();
+    let vid = id(&r);
+    // Off by default, with the ImageVector backend.
+    let n = s.doc().unwrap().node(vid).unwrap();
+    assert!(!n.is_icon);
+    assert_eq!(n.icon_backend, figcraft_doc::IconBackend::ImageVector);
+    // Marking it as an icon and choosing the Canvas backend.
+    s.execute("node.set", &json!({"ids": [vid], "props": {"isIcon": true, "iconBackend": "canvas"}})).unwrap();
+    let n = s.doc().unwrap().node(vid).unwrap();
+    assert!(n.is_icon);
+    assert_eq!(n.icon_backend, figcraft_doc::IconBackend::Canvas);
+    // The camelCase ImageVector parses too; a bad backend or a non-boolean flag is rejected.
+    s.execute("node.set", &json!({"ids": [vid], "props": {"iconBackend": "imageVector"}})).unwrap();
+    assert_eq!(s.doc().unwrap().node(vid).unwrap().icon_backend, figcraft_doc::IconBackend::ImageVector);
+    assert!(s.execute("node.set", &json!({"ids": [vid], "props": {"iconBackend": "nope"}})).is_err());
+    assert!(s.execute("node.set", &json!({"ids": [vid], "props": {"isIcon": "yes"}})).is_err());
+}

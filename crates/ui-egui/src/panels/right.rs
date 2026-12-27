@@ -5,7 +5,8 @@ use std::sync::Arc;
 use egui::{Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use figcraft_color::{BlendMode, Paint, PaintKind};
 use figcraft_doc::{
-    Blur, BlurType, BoolOp, Brush, Document, Effect, EffectKind, ExportFormat, ExportSetting, FrameKind, Glass, GridAlign, GridKind, LayoutGrid,
+    Blur, BlurType, BoolOp, Brush, Document, Effect, EffectKind, ExportFormat, ExportSetting, FrameKind, Glass, GridAlign, GridKind, IconBackend,
+    LayoutGrid,
     MAX_BLUR_RADIUS, MaskType, Node, NodeCategory, NodeId, NodeKind, Noise, NoiseMode, Shadow, StrokeAlign, StrokeCap, StrokeJoin, StrokeProps,
     Texture,
     VariableType, WidthPoint, WidthPreset, WidthProfile,
@@ -316,6 +317,9 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
     if category_section(app, ui, &shown, &sel) {
         widgets::separator(ui);
     }
+    if icon_section(app, ui, &shown, &sel) {
+        widgets::separator(ui);
+    }
     if crate::selection_cache::every(&shown, &sel, |n| n.kind.is_frame_like()) {
         grids(app, ui, &shown, &sel);
         widgets::separator(ui);
@@ -385,6 +389,50 @@ fn category_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId
             }
         });
     });
+    true
+}
+
+/// The Icon section (Fase C): for vectors, imported SVGs and groups of primitives, it marks the
+/// node as an icon and picks how Kotlin codegen draws it — `ImageVector` (declarative, light,
+/// lossless) or `Canvas` (direct commands, for complex strokes/effects). The toggle is off by
+/// default; the actual codegen is a later phase, this is the mark + the choice it will read.
+fn icon_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) -> bool {
+    let t = Tokens::get(ui.ctx());
+    // Only nodes that can be an icon: a vector, or a group of primitives.
+    let icon_ids: Vec<NodeId> = sel
+        .iter()
+        .copied()
+        .filter(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, NodeKind::Vector { .. } | NodeKind::Group)))
+        .collect();
+    let Some(first) = icon_ids.first().and_then(|i| doc.node(*i)) else {
+        return false;
+    };
+    let is_icon = first.is_icon;
+    let backend = first.icon_backend;
+    widgets::section_header(ui, tr("Icon"), &[], false);
+    if widgets::checkbox(ui, is_icon, tr("Mark as icon")) {
+        app.set_props(&icon_ids, json!({"isIcon": !is_icon}));
+    }
+    if is_icon {
+        row(ui, 32.0, |ui| {
+            let resp = widgets::dropdown(ui, backend.label(), 150.0, None);
+            menu_popup(&resp).show(|ui| {
+                for b in IconBackend::ALL {
+                    if menu_item(ui, b.label(), "") {
+                        if b != backend {
+                            app.set_props(&icon_ids, json!({"iconBackend": b}));
+                        }
+                        ui.close();
+                    }
+                }
+            });
+        });
+        // How it is generated in Kotlin, and each option's trade-off.
+        ui.colored_label(
+            t.text_secondary,
+            tr("Generated in Kotlin as an icon. ImageVector: a declarative image vector — light and lossless at any size, ideal for simple, clean icons, but it can limit very complex strokes or effects. Canvas: direct drawing commands — handles more complex strokes and effects, but the generated code is usually longer and less standard as an icon."),
+        );
+    }
     true
 }
 

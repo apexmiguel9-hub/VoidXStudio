@@ -18,14 +18,22 @@ use crate::widgets;
 
 /// The pending-category selector (Fase C): shown in the Design panel while the Categories tool is
 /// active and no node is selected. Choosing a category only sets the category the next container
-/// drawn will carry; it creates nothing and applies no preset size. With nothing picked, a drawn
-/// container is [`NodeCategory::None`].
+/// drawn will carry; it creates nothing and applies no preset size. With nothing picked, nothing is
+/// drawn — the panel asks for a choice first, so `None` is never a created category (it is only the
+/// "no category" fallback a plain frame or an old file reads as).
 pub fn pending_panel(app: &mut FigApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     widgets::section_header(ui, tr("Category"), &[], false);
     let current = app.session.pending_category;
+    // `None` means "nothing picked yet" — it is not a category you choose. The panel asks for one
+    // before any container is drawn, so dragging never creates a neutral "None" node.
+    let picked = current != NodeCategory::None;
+    if !picked {
+        ui.colored_label(t.text_secondary, tr("Select a category, then drag on the canvas to draw its container."));
+    }
+    let label = if picked { current.label() } else { tr("Select category") };
     row(ui, 32.0, |ui| {
-        let resp = widgets::dropdown(ui, current.label(), 150.0, None);
+        let resp = widgets::dropdown(ui, label, 150.0, None);
         menu_popup(&resp).show(|ui| {
             for cat in NodeCategory::ALL {
                 if menu_item(ui, cat.label(), "") {
@@ -37,9 +45,9 @@ pub fn pending_panel(app: &mut FigApp, ui: &mut Ui) {
             }
         });
     });
-    // Picking here draws nothing yet: the next stroke on the canvas carries the category, and a
-    // stroke with nothing picked is the neutral `None` container.
-    ui.colored_label(t.text_secondary, tr("The next container you draw carries this category. Drag on the canvas; drawing without picking uses None."));
+    if picked {
+        ui.colored_label(t.text_secondary, tr("Drag on the canvas to draw a container of this category."));
+    }
 }
 
 /// The `[Categories]` tab stub (Fase C): the category browser arrives in C3. Until then the tab is

@@ -65,6 +65,9 @@ impl Session {
                 ToolId::Slice => (NodeKind::Slice, "Slice"),
                 // The Categories tool draws a frame container typed by its pending category (Fase C);
                 // the node's name is the category's own (see the `name` match below, which leaves it).
+                // With nothing picked yet it draws nothing: the Design panel asks for a category
+                // first, so dragging never creates a neutral "None" node.
+                ToolId::Categories if pending_cat == NodeCategory::None => return Ok(()),
                 ToolId::Categories => (NodeKind::Frame, pending_cat.label()),
                 ToolId::Rectangle => (NodeKind::Rectangle, "Rectangle"),
                 ToolId::Ellipse => (NodeKind::Ellipse { start: 0.0, sweep: std::f64::consts::TAU, inner: 0.0 }, "Ellipse"),

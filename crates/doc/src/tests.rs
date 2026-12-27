@@ -1192,6 +1192,28 @@ fn a_node_saved_before_category_existed_loads_as_none() {
 }
 
 #[test]
+fn icon_fields_omit_defaults_and_round_trip() {
+    let mut d = Document::new("x");
+    let p = page(&d);
+    let v = d.create(p, NodeKind::Vector { network: Default::default() }, "Icon", 0.0, 0.0, 24.0, 24.0).unwrap();
+    // Off and ImageVector are the defaults: neither is saved, so a saved node is byte-identical to
+    // one from before the fields existed, and a legacy node (no isIcon/iconBackend) loads off.
+    let j = serde_json::to_value(d.node(v).unwrap()).unwrap();
+    assert!(j.get("isIcon").is_none(), "is_icon off must not be saved");
+    assert!(j.get("iconBackend").is_none(), "the ImageVector backend must not be saved");
+    assert!(!serde_json::from_value::<Node>(j).unwrap().is_icon);
+    // Both round-trip when set.
+    d.get_mut(v).unwrap().is_icon = true;
+    d.get_mut(v).unwrap().icon_backend = IconBackend::Canvas;
+    let j = serde_json::to_value(d.node(v).unwrap()).unwrap();
+    assert_eq!(j["isIcon"], serde_json::json!(true));
+    assert_eq!(j["iconBackend"], serde_json::json!("canvas"));
+    let back: Node = serde_json::from_value(j).unwrap();
+    assert!(back.is_icon);
+    assert_eq!(back.icon_backend, IconBackend::Canvas);
+}
+
+#[test]
 fn screen_frame_names_count_from_the_kind_base() {
     let d = Document::new("x");
     assert_eq!(d.next_name("Screen Frame"), "Screen Frame 1");

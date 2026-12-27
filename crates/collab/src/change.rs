@@ -186,6 +186,8 @@ node_props! {
     FrameKind => frame_kind,
     StateFrame => state_frame,
     Category => category,
+    IsIcon => is_icon,
+    IconBackend => icon_backend,
 }
 
 /// A document-level property. Lists of entries with ids (styles, comments, variable collections,

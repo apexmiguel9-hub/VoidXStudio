@@ -521,8 +521,42 @@ impl NodeCategory {
         }
     }
 
-    /// The categories the Design panel's selector offers, in order.
-    pub const ALL: [NodeCategory; 5] = [NodeCategory::None, NodeCategory::Button, NodeCategory::Scroll, NodeCategory::Panel, NodeCategory::Overlay];
+    /// The categories the Design panel's selector offers, in order. `None` is deliberately not
+    /// offered: it is the "no category" fallback (a plain frame), not a category you create. A new
+    /// container is always one of these four; old files and neutral frames read as `None`.
+    pub const ALL: [NodeCategory; 4] = [NodeCategory::Button, NodeCategory::Scroll, NodeCategory::Panel, NodeCategory::Overlay];
+}
+
+/// How an icon node is generated in Kotlin code (Fase C, the Design "Icon" section). The choice is
+/// stored on the node so the codegen a later phase reads is the one the designer picked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IconBackend {
+    /// A declarative `ImageVector`: light and scales without loss — ideal for simple, clean icons,
+    /// but it can limit very complex strokes or effects.
+    #[default]
+    ImageVector,
+    /// Direct `Canvas` drawing commands: handles more complex strokes and effects, but the generated
+    /// code is usually longer and less standard as an icon.
+    Canvas,
+}
+
+impl IconBackend {
+    /// True for the default, so the field stays out of saved documents.
+    pub fn is_image_vector(&self) -> bool {
+        matches!(self, IconBackend::ImageVector)
+    }
+
+    /// The human label (Design panel selector).
+    pub fn label(self) -> &'static str {
+        match self {
+            IconBackend::ImageVector => "ImageVector",
+            IconBackend::Canvas => "Canvas",
+        }
+    }
+
+    /// The backends the Design selector offers, in order.
+    pub const ALL: [IconBackend; 2] = [IconBackend::ImageVector, IconBackend::Canvas];
 }
 
 /// A State Frame's delta: the node it anchors to and the only properties it overrides against that
@@ -714,6 +748,14 @@ pub struct Node {
     /// load as neutral containers and keep behaving as before.
     #[serde(default, skip_serializing_if = "NodeCategory::is_none")]
     pub category: NodeCategory,
+    /// Whether this node is marked as an icon for Kotlin codegen (Fase C, the Design "Icon"
+    /// section). Off by default, so a document saved before this field loads with it off.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub is_icon: bool,
+    /// How an icon node is generated in Kotlin (ImageVector or Canvas). Only meaningful when
+    /// `is_icon` is on; `ImageVector` is the default and is left out of saved documents.
+    #[serde(default, skip_serializing_if = "IconBackend::is_image_vector")]
+    pub icon_backend: IconBackend,
 }
 
 pub(crate) fn yes() -> bool {
@@ -900,6 +942,8 @@ impl Node {
             frame_kind: FrameKind::default(),
             state_frame: None,
             category: NodeCategory::default(),
+            is_icon: false,
+            icon_backend: IconBackend::default(),
         }
     }
 
