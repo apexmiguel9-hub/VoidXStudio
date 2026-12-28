@@ -427,10 +427,10 @@ fn icon_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) -
                 }
             });
         });
-        // How it is generated in Kotlin, and each option's trade-off.
+        // How it is generated in Kotlin, and each option's trade-off — kept to ~3 lines on mobile.
         ui.colored_label(
             t.text_secondary,
-            tr("Generated in Kotlin as an icon. ImageVector: a declarative image vector — light and lossless at any size, ideal for simple, clean icons, but it can limit very complex strokes or effects. Canvas: direct drawing commands — handles more complex strokes and effects, but the generated code is usually longer and less standard as an icon."),
+            tr("Generated in Kotlin. ImageVector: declarative, light and lossless — ideal for simple, clean icons, but limited for very complex effects. Canvas: direct commands — for complex effects, with longer, less standard code."),
         );
     }
     true
