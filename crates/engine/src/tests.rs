@@ -799,18 +799,12 @@ fn frame_type_and_category_are_mutually_exclusive() {
     let r = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100})).unwrap();
     let fid = id(&r);
     s.execute("frame.setKind", &json!({"ids": [fid], "kind": "launcher"})).unwrap();
-    assert!(
-        s.execute("frame.setCategory", &json!({"ids": [fid], "category": "button"})).is_err(),
-        "a Launcher frame must not take a category"
-    );
+    assert!(s.execute("frame.setCategory", &json!({"ids": [fid], "category": "button"})).is_err(), "a Launcher frame must not take a category");
     // A category container cannot take a screen role.
     let r2 = s.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 100, "height": 100})).unwrap();
     let cid = id(&r2);
     s.execute("frame.setCategory", &json!({"ids": [cid], "category": "button"})).unwrap();
-    assert!(
-        s.execute("frame.setKind", &json!({"ids": [cid], "kind": "launcher"})).is_err(),
-        "a categorized container must not take a frame type"
-    );
+    assert!(s.execute("frame.setKind", &json!({"ids": [cid], "kind": "launcher"})).is_err(), "a categorized container must not take a frame type");
     // Setting the category back to None returns it to a plain frame, which can take a role again.
     s.execute("frame.setCategory", &json!({"ids": [cid], "category": "none"})).unwrap();
     assert_eq!(s.doc().unwrap().node(cid).unwrap().category, figcraft_doc::NodeCategory::None);

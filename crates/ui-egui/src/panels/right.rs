@@ -6,10 +6,8 @@ use egui::{Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, Ui, pos
 use figcraft_color::{BlendMode, Paint, PaintKind};
 use figcraft_doc::{
     Blur, BlurType, BoolOp, Brush, Document, Effect, EffectKind, ExportFormat, ExportSetting, FrameKind, Glass, GridAlign, GridKind, IconBackend,
-    LayoutGrid,
-    MAX_BLUR_RADIUS, MaskType, Node, NodeCategory, NodeId, NodeKind, Noise, NoiseMode, Shadow, StrokeAlign, StrokeCap, StrokeJoin, StrokeProps,
-    Texture,
-    VariableType, WidthPoint, WidthPreset, WidthProfile,
+    LayoutGrid, MAX_BLUR_RADIUS, MaskType, Node, NodeCategory, NodeId, NodeKind, Noise, NoiseMode, Shadow, StrokeAlign, StrokeCap, StrokeJoin,
+    StrokeProps, Texture, VariableType, WidthPoint, WidthPreset, WidthProfile,
 };
 use figcraft_engine::cmd::lists::{moved_index, removed_index};
 use serde_json::{Value, json};
@@ -335,11 +333,8 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
 fn frame_kind_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) -> bool {
     // Only pure frames (no category) carry a screen role: a categorized container shows the
     // Category selector instead, so screen roles and categories never mix in one panel (Fase C fix).
-    let frame_ids: Vec<NodeId> = sel
-        .iter()
-        .copied()
-        .filter(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, NodeKind::Frame) && n.category.is_none()))
-        .collect();
+    let frame_ids: Vec<NodeId> =
+        sel.iter().copied().filter(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, NodeKind::Frame) && n.category.is_none())).collect();
     let Some(current) = frame_ids.first().and_then(|i| doc.node(*i)).map(|n| n.frame_kind) else {
         return false;
     };
@@ -367,11 +362,8 @@ fn frame_kind_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[Node
 fn category_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) -> bool {
     // Only category containers (a category set) show this selector: a pure frame (category `None`)
     // is a screen frame and shows the Frame type selector instead, so the two never mix (Fase C).
-    let frame_ids: Vec<NodeId> = sel
-        .iter()
-        .copied()
-        .filter(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, NodeKind::Frame) && !n.category.is_none()))
-        .collect();
+    let frame_ids: Vec<NodeId> =
+        sel.iter().copied().filter(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, NodeKind::Frame) && !n.category.is_none())).collect();
     let Some(current) = frame_ids.first().and_then(|i| doc.node(*i)).map(|n| n.category) else {
         return false;
     };
@@ -399,11 +391,8 @@ fn category_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId
 fn icon_section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) -> bool {
     let t = Tokens::get(ui.ctx());
     // Only nodes that can be an icon: a vector, or a group of primitives.
-    let icon_ids: Vec<NodeId> = sel
-        .iter()
-        .copied()
-        .filter(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, NodeKind::Vector { .. } | NodeKind::Group)))
-        .collect();
+    let icon_ids: Vec<NodeId> =
+        sel.iter().copied().filter(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, NodeKind::Vector { .. } | NodeKind::Group))).collect();
     let Some(first) = icon_ids.first().and_then(|i| doc.node(*i)) else {
         return false;
     };

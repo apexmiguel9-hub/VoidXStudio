@@ -1,7 +1,7 @@
 //! Creating nodes.
 
 use figcraft_color::{ImageFilters, ImageScaleMode, Paint};
-use figcraft_doc::{Document, FrameKind, Node, NodeId, NodeCategory, NodeKind, StateFrameData, StrokeCap, TextAutoResize, TextData, VectorNetwork};
+use figcraft_doc::{Document, FrameKind, Node, NodeCategory, NodeId, NodeKind, StateFrameData, StrokeCap, TextAutoResize, TextData, VectorNetwork};
 use figcraft_geom::Point;
 use serde_json::{Value, json};
 
@@ -216,11 +216,7 @@ pub fn specs() -> Vec<CommandSpec> {
                     // the Frame tool names frames); a name the user typed is always kept. The canvas and
                     // layers labels read the name live, so they follow on the repaint this edit causes.
                     let new_name = if current_name == previous.label() {
-                        if category == NodeCategory::None {
-                            doc.next_name(base)
-                        } else {
-                            category.label().to_string()
-                        }
+                        if category == NodeCategory::None { doc.next_name(base) } else { category.label().to_string() }
                     } else {
                         current_name
                     };
