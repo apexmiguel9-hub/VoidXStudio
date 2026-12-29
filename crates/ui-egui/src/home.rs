@@ -10,6 +10,7 @@ use figcraft_engine::templates::{Kind, TEMPLATES, Template};
 use serde_json::json;
 
 use crate::FigApp;
+use crate::NARROW_WIDTH;
 use crate::a11y;
 use crate::i18n::{tr, tr_noop};
 use crate::icons::{self, Icon};
@@ -142,38 +143,120 @@ fn listed(ui: &mut Ui, t: &Tokens, id: Id, height: f32, row: &FileRow) -> bool {
 pub fn show(app: &mut FigApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     dropped(app, ui.ctx());
+    // A narrow window (a phone) gets the compact header: logo and wordmark, the search across the
+    // full width and the section tabs in a row, over the section's own content.
+    let narrow = ui.available_width() < NARROW_WIDTH;
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.panel)).show(ui, |ui| {
-        let rect = ui.max_rect();
-        let left = Rect::from_min_size(rect.min, vec2(SIDEBAR, rect.height()));
-        ui.painter().line_segment([left.right_top(), left.right_bottom()], Stroke::new(1.0, t.border));
-        sidebar(app, ui, &t, left);
-        if app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == Section::Online {
-            // Your online files lay themselves out in the area (and scroll their own list).
-            let area = Rect::from_min_max(pos2(left.max.x + 40.0, rect.min.y + 24.0), rect.max - vec2(40.0, 24.0));
-            crate::online::section(app, ui, area, &t);
-            opened_join(app);
-            return;
+        if narrow {
+            narrow_home(app, ui, &t);
+        } else {
+            wide_home(app, ui, &t);
         }
-        let main = Rect::from_min_max(pos2(left.max.x, rect.min.y), rect.max);
-        ui.scope_builder(egui::UiBuilder::new().max_rect(main), |ui| {
-            egui::ScrollArea::vertical().id_salt("home").auto_shrink([false, false]).show(ui, |ui| {
-                egui::Frame::NONE.inner_margin(egui::Margin::symmetric(40, 24)).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
-                    if app.ui.home_view.file_query.trim().is_empty() {
-                        match app.ui.home_view.section {
-                            Section::Templates => templates(app, ui, &t),
-                            _ => recents(app, ui, &t),
-                        }
-                    } else {
-                        search_results(app, ui, &t);
-                        opened_join(app);
-                    }
-                });
-            });
-        });
     });
     // The whole window is the drop target, not only the canvas.
     crate::drop_overlay(ui.ctx(), ui.ctx().content_rect(), tr("Drop to open"));
+}
+
+/// The home screen beside the sidebar (a wide window): the geometry the tests and the desktop
+/// app have always drawn.
+fn wide_home(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
+    let rect = ui.max_rect();
+    let left = Rect::from_min_size(rect.min, vec2(SIDEBAR, rect.height()));
+    ui.painter().line_segment([left.right_top(), left.right_bottom()], Stroke::new(1.0, t.border));
+    sidebar(app, ui, t, left);
+    if app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == Section::Online {
+        // Your online files lay themselves out in the area (and scroll their own list).
+        let area = Rect::from_min_max(pos2(left.max.x + 40.0, rect.min.y + 24.0), rect.max - vec2(40.0, 24.0));
+        crate::online::section(app, ui, area, t);
+        opened_join(app);
+        return;
+    }
+    let main = Rect::from_min_max(pos2(left.max.x, rect.min.y), rect.max);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(main), |ui| {
+        egui::ScrollArea::vertical().id_salt("home").auto_shrink([false, false]).show(ui, |ui| {
+            egui::Frame::NONE.inner_margin(egui::Margin::symmetric(40, 24)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
+                if app.ui.home_view.file_query.trim().is_empty() {
+                    match app.ui.home_view.section {
+                        Section::Templates => templates(app, ui, t),
+                        _ => recents(app, ui, t),
+                    }
+                } else {
+                    search_results(app, ui, t);
+                    opened_join(app);
+                }
+            });
+        });
+    });
+}
+
+/// The home screen in a narrow window (a phone): the compact header — logo and wordmark, the
+/// search across the full width and the section tabs in a row — over the section's content.
+fn narrow_home(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
+    let rect = ui.max_rect();
+    let mut y = rect.min.y + 16.0;
+    crate::theme::paint_app_icon(ui, Rect::from_min_size(pos2(rect.min.x + 16.0, y), vec2(32.0, 32.0)));
+    crate::theme::paint_wordmark(ui.painter(), pos2(rect.min.x + 56.0, y + 16.0), 16.0, t);
+    y += 44.0;
+    let search = Rect::from_min_size(pos2(rect.min.x + 12.0, y), vec2(rect.width() - 24.0, widgets::FIELD_H));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(search), |ui| {
+        let response = widgets::text_input(
+            ui,
+            Id::unique("home_file_search"),
+            &mut app.ui.home_view.file_query,
+            search.width(),
+            tr("Search files and templates"),
+        );
+        a11y::text(&response, tr("Search files and templates"), &app.ui.home_view.file_query);
+        if (response.has_focus() || response.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            app.ui.home_view.file_query.clear();
+        }
+    });
+    y += widgets::FIELD_H + 12.0;
+    // The section tabs in a row, each as wide as a third of the window.
+    let gap = 8.0;
+    let w = ((rect.width() - 24.0 - 2.0 * gap) / 3.0).max(64.0);
+    for (i, (section, icon, label)) in Section::ALL.into_iter().enumerate() {
+        let r = Rect::from_min_size(pos2(rect.min.x + 12.0 + i as f32 * (w + gap), y), vec2(w, 32.0));
+        let resp = ui.interact(r, ui.scope_id().with(("home_section", label)), Sense::click());
+        let current = app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == section;
+        a11y::tab(&resp, tr(label), current);
+        if current || resp.hovered() {
+            ui.painter().rect_filled(r, CornerRadius::same(5), if current { t.selected_row } else { t.hover });
+        }
+        focus_ring(ui, t, r, &resp, 5);
+        icons::paint(ui.painter(), Rect::from_min_size(pos2(r.min.x + 10.0, r.center().y - 8.0), vec2(16.0, 16.0)), icon, t.icon);
+        ui.painter().text(pos2(r.min.x + 32.0, r.center().y), Align2::LEFT_CENTER, tr(label), regular(12.0), t.text);
+        if resp.clicked() {
+            app.ui.home_view.section = section;
+            app.ui.home_view.file_query.clear();
+        }
+    }
+    y += 32.0 + 12.0;
+    if app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == Section::Online {
+        // Your online files lay themselves out in the area (and scroll their own list).
+        let area = Rect::from_min_max(pos2(rect.min.x + 16.0, y), rect.max - vec2(16.0, 16.0));
+        crate::online::section(app, ui, area, t);
+        opened_join(app);
+        return;
+    }
+    let main = Rect::from_min_max(pos2(rect.min.x, y), rect.max);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(main), |ui| {
+        egui::ScrollArea::vertical().id_salt("home").auto_shrink([false, false]).show(ui, |ui| {
+            egui::Frame::NONE.inner_margin(egui::Margin::symmetric(16, 16)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(GAP, 12.0);
+                if app.ui.home_view.file_query.trim().is_empty() {
+                    match app.ui.home_view.section {
+                        Section::Templates => templates(app, ui, t),
+                        _ => recents(app, ui, t),
+                    }
+                } else {
+                    search_results(app, ui, t);
+                    opened_join(app);
+                }
+            });
+        });
+    });
 }
 
 /// Files dropped on the home screen: each one the app opens becomes a document of its own (the
@@ -330,11 +413,12 @@ fn action_card(ui: &mut Ui, t: &Tokens, icon: Icon, title: &str, sub: &str) -> b
 
 fn recents(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
     heading(ui, t, tr("Recents"));
-    let (mut new_file, mut new_board, mut open) = (false, false, false);
+    let (mut new_file, mut new_board, mut open, mut projects) = (false, false, false, false);
     ui.horizontal_wrapped(|ui| {
         new_file = action_card(ui, t, Icon::PenNib, tr("New design file"), tr("Start from a blank canvas"));
         new_board = action_card(ui, t, Icon::Board, tr("New board"), tr("Sticky notes, shapes and connectors"));
         open = action_card(ui, t, Icon::Page, tr("Open file"), tr("Open .figcraft, .svg or images"));
+        projects = action_card(ui, t, Icon::LayoutGrid, tr("Projects"), tr("Open a .vxs project or start a new one"));
     });
     if new_file || new_board {
         app.run(if new_board { "file.newBoard" } else { "file.new" }, json!({}));
@@ -342,6 +426,9 @@ fn recents(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
     }
     if open {
         app.open_dialog();
+    }
+    if projects {
+        crate::projects::open_overlay(app);
     }
     // Join a file someone shared (the Join dialog shows what the join is doing).
     subheading(ui, t, tr("Join with a code"));

@@ -236,6 +236,11 @@ impl FigApp {
     /// One frame of the window drawing now.
     pub(crate) fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        // The VoidXStudio project screens live in the root window.
+        let root = self.windows.current == 0;
+        if root {
+            crate::projects::frame_tick(self, &ctx);
+        }
         // Bind this input batch before controls or pointer input can replace its composing
         // target/caret. Outgoing IME receipts run after mutation and cannot authorize it.
         let ime_input = shortcuts::ImeInputBaseline::capture(self);
@@ -267,7 +272,13 @@ impl FigApp {
         self.sync_dev_mode();
         self.end_pen_outside_design();
         tabs::relink_presents(self);
-        tabs::tab_bar(self, ui);
+        // The project screens draw their own top bar in place of the tab bar.
+        let project_open = root && self.ui.projects.open.is_some();
+        if project_open {
+            crate::projects::header(self, ui);
+        } else {
+            tabs::tab_bar(self, ui);
+        }
         // Control/window work and this pass's physical tab click may have replaced the owner.
         // A shared field ID in that replacement must never consume the old commit marker.
         let field_save = shortcuts::revalidate_field_save(self, &ctx, field_save);
@@ -285,11 +296,15 @@ impl FigApp {
             self.observe_ime(&ctx, false);
             return;
         }
-        if !self.has_files() || self.ui.home {
+        // The project screens take the window over Home (a project can be open with no document).
+        if (root && self.ui.projects.overlay_open) || (!project_open && (!self.has_files() || self.ui.home)) {
             home::show(self, ui);
             // The shortcuts panel belongs to the canvas; it doesn't hang over the home screen
             // (cleared after the home widgets, which may have just asked for it).
             self.ui.shortcuts_panel = false;
+            if root {
+                crate::projects::home_overlay(self, &ctx);
+            }
             dialogs::keys(self, &ctx);
             dialogs::show(self, &ctx);
             updates_ui::show(self, &ctx);
@@ -298,6 +313,31 @@ impl FigApp {
             shortcuts::clear_field_save_marker(&ctx);
             self.observe_ime(&ctx, false);
             return;
+        }
+        // The Worldspace and the logic Workspace take the window over the editor; a UI file's
+        // Workspace falls through to the editor below (its document is open, Home is off).
+        if project_open {
+            let worldspace = self.ui.projects.open.as_ref().is_some_and(|o| o.screen == crate::projects::Screen::Worldspace);
+            let logic = self.ui.projects.open.as_ref().is_some_and(|o| {
+                o.screen == crate::projects::Screen::Workspace
+                    && o.file_id.as_deref().and_then(|id| o.project.file(id)).is_some_and(|f| !f.kind.opens_figcraft())
+            });
+            if worldspace || logic {
+                if worldspace {
+                    crate::projects::worldspace(self, ui);
+                } else {
+                    crate::projects::logic_screen(self, ui);
+                }
+                self.ui.shortcuts_panel = false;
+                dialogs::keys(self, &ctx);
+                dialogs::show(self, &ctx);
+                updates_ui::show(self, &ctx);
+                self.toast_ui(&ctx);
+                windows::requests(self, &ctx);
+                shortcuts::clear_field_save_marker(&ctx);
+                self.observe_ime(&ctx, false);
+                return;
+            }
         }
         let hidden = self.session.ds().map(|d| d.view.ui_hidden).unwrap_or(false);
         // Minimized (Shift+Cmd/Ctrl+\, the Minimize button by the file name): "collapses the

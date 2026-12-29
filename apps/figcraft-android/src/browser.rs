@@ -419,6 +419,12 @@ impl Services for Android {
         save_prefs_now(prefs);
     }
 
+    /// Los proyectos `.vxs` viven en el directorio privado de la app (`projects/`), igual que
+    /// `state.json` y las fuentes.
+    fn projects_dir(&self) -> Option<PathBuf> {
+        DATA_DIR.get().map(|d| d.join("projects"))
+    }
+
     /// El idioma del sistema no se lee desde Android por ahora; el motor usa el default.
     fn system_language(&self) -> Option<String> {
         None

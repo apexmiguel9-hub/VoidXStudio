@@ -2195,8 +2195,10 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+ "usvg",
  "wat",
  "web-time",
+ "zip 2.6.1",
 ]
 
 [[package]]

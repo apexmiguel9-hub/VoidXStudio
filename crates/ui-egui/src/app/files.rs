@@ -5,6 +5,10 @@ use super::{
 
 impl FigApp {
     pub fn save_as_dialog(&mut self) {
+        // An open VoidXStudio project saves to its `.vxs`, never through a picker.
+        if crate::projects::save_intercept(self) {
+            return;
+        }
         if self.services.downloads() {
             self.save_download(None);
             return;
@@ -50,6 +54,10 @@ impl FigApp {
     }
 
     pub fn save(&mut self) {
+        // An open VoidXStudio project saves to its `.vxs`, never through a picker.
+        if crate::projects::save_intercept(self) {
+            return;
+        }
         // A branch tab saves its main file.
         let tab = figcraft_engine::branches::file_tab(&self.session);
         // A path ending in .fig is never saved over silently: a .fig destination is an export copy.

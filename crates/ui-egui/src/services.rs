@@ -83,6 +83,10 @@ pub trait Services {
     fn gamepad_held(&mut self) -> u32 {
         0
     }
+    /// The folder VoidXStudio projects (`.vxs`) live in (`None`: this build keeps none).
+    fn projects_dir(&self) -> Option<PathBuf> {
+        None
+    }
     /// The fonts installed on this computer can be asked for and haven't been (the browser's Local
     /// Font Access; the desktop app sees them anyway).
     fn can_ask_for_local_fonts(&self) -> bool {

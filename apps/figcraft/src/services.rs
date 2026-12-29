@@ -544,6 +544,9 @@ impl Services for Desktop {
             write_prefs(dir, prefs);
         }
     }
+    fn projects_dir(&self) -> Option<PathBuf> {
+        self.dir.as_ref().map(|d| d.join("projects"))
+    }
     fn emergency_save(&mut self, session: &Session) {
         if let Some(r) = crate::recovery::lock(&self.recovery).as_mut() {
             r.write(session, true);

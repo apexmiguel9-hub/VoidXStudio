@@ -24,10 +24,13 @@ pub mod home;
 pub mod i18n;
 pub mod icons;
 pub mod live;
+pub mod lucide;
 pub mod menus;
 pub mod pending_open;
 pub mod popover;
 pub mod present;
+pub mod project;
+pub mod projects;
 pub mod shortcuts;
 pub mod tabs;
 pub mod theme;
@@ -493,6 +496,8 @@ pub struct UiState {
     pub home: bool,
     /// The home screen's section, and the Templates search and filter.
     pub home_view: home::Home,
+    /// VoidXStudio projects: the Home overlay, the open project and the Worldspace state.
+    pub projects: projects::Projects,
     /// How the window's title bar is drawn (the desktop app sets it when it opens the window).
     pub title_bar: TitleBar,
     /// Every icon on one screen, for reviewing the set (control channel `ui.set {iconGallery}`).
@@ -705,6 +710,7 @@ impl Default for UiState {
             opacity_digit: None,
             home: false,
             home_view: home::Home::default(),
+            projects: projects::Projects::default(),
             title_bar: TitleBar::Native,
             icon_gallery: false,
             toast: None,

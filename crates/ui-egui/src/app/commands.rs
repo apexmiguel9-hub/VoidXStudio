@@ -196,13 +196,13 @@ impl FigApp {
                     self.ui.open_left_panel();
                     self.ui.libraries = true;
                 }
-                "home" => self.ui.home = true,
+                "home" => crate::projects::go_home(self),
                 "home.templates" => {
-                    self.ui.home = true;
+                    crate::projects::go_home(self);
                     self.ui.home_view.section = home::Section::Templates;
                 }
                 "home.gettingStarted" => {
-                    self.ui.home = true;
+                    crate::projects::go_home(self);
                     self.ui.home_view.section = home::Section::Recents;
                     self.services.save_prefs(&self.session.prefs);
                 }
@@ -324,6 +324,8 @@ impl FigApp {
         let now = self.clock.now();
         self.autosave_tick(ctx, now);
         self.auto_save_tick(ctx, now);
+        // An open VoidXStudio project saves itself shortly after its document changes.
+        crate::projects::tick(self, ctx);
         updates_ui::tick(self, ctx);
         self.logic_ticked = true;
     }

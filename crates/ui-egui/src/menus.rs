@@ -462,6 +462,25 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                         close = true;
                     }
                     ui.add_space(6.0);
+                    // Home: back to the home screen (and out of a project screen); the mobile top
+                    // bar has no Home tab, so this is how a phone gets there.
+                    {
+                        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+                        plain_row_hover(ui, &resp);
+                        a11y::menu_item(&resp, tr("Home"), "", None);
+                        icons::paint(
+                            ui.painter(),
+                            Rect::from_center_size(pos2(r.min.x + 16.0, r.center().y), vec2(14.0, 14.0)),
+                            Icon::Home,
+                            t.menu_dim,
+                        );
+                        ui.painter().text(pos2(r.min.x + 32.0, r.center().y), Align2::LEFT_CENTER, tr("Home"), regular(12.0), t.menu_dim);
+                        if resp.clicked() {
+                            crate::projects::go_home(app);
+                            close = true;
+                        }
+                        ui.add_space(6.0);
+                    }
                     for top in TOP_MENUS {
                         if submenu_at(
                             ui,
