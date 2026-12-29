@@ -100,6 +100,10 @@ pub struct Open {
     pub doc: Option<DocLink>,
     /// The document in front before the Workspace opened (restored when it closes).
     pub prev_uid: Option<u64>,
+    /// The node editor's state for the logic file being edited (reset when the file changes).
+    pub editor: crate::node_editor::NodeEditorState,
+    /// The file [`Open::editor`] belongs to.
+    pub editor_for: Option<String>,
 }
 
 /// The projects state, in [`crate::UiState`].
@@ -143,6 +147,16 @@ impl Projects {
             "listed": self.list.len(),
         })
     }
+
+    /// The node editor state for `file_id`, reset when the edited logic file changes.
+    fn editor_state(&mut self, file_id: &str) -> Option<&mut crate::node_editor::NodeEditorState> {
+        let open = self.open.as_mut()?;
+        if open.editor_for.as_deref() != Some(file_id) {
+            open.editor = Default::default();
+            open.editor_for = Some(file_id.to_string());
+        }
+        Some(&mut open.editor)
+    }
 }
 
 /// Open the Home's projects overlay (refreshing the list).
@@ -185,7 +199,16 @@ pub fn open_project(app: &mut FigApp, path: &Path) -> bool {
     match project::load_from_path(path) {
         Ok(project) => {
             let p = &mut app.ui.projects;
-            p.open = Some(Open { path: path.to_path_buf(), project, screen: Screen::Worldspace, file_id: None, doc: None, prev_uid: None });
+            p.open = Some(Open {
+                path: path.to_path_buf(),
+                project,
+                screen: Screen::Worldspace,
+                file_id: None,
+                doc: None,
+                prev_uid: None,
+                editor: Default::default(),
+                editor_for: None,
+            });
             p.overlay_open = false;
             p.add_open = false;
             p.add_name.clear();
@@ -794,14 +817,40 @@ fn decode_texture(ctx: &egui::Context, bytes: &[u8], path: &Path) -> Option<egui
     Some(ctx.load_texture(format!("project-thumb-{}", path.display()), color, egui::TextureOptions::LINEAR))
 }
 
-/// The Workspace of a Main/Engine/Network file: its dark canvas (the node editor lands here in
-/// the next step).
+/// The Workspace of a Main/Engine/Network file: its node editor over the dark canvas. The graph
+/// is taken out, edited in place and put back; when the editor flags a change, the project saves.
 pub fn logic_screen(app: &mut FigApp, ui: &mut Ui) {
     header(app, ui);
+    let mut changed = false;
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(BG)).show(ui, |ui| {
-        let rect = ui.max_rect();
-        paint_grid(ui.painter(), rect);
+        let Some((file_id, kind)) =
+            app.ui.projects.open.as_ref().and_then(|o| o.file_id.as_ref().and_then(|id| o.project.file(id)).map(|f| (f.id.clone(), f.kind)))
+        else {
+            return;
+        };
+        // The graph is taken out for editing (normalised for the file's kind) and always put back.
+        let mut graph =
+            app.ui.projects.open.as_mut().and_then(|o| o.project.file_mut(&file_id)).map(|f| f.logic.take().unwrap_or_default()).unwrap_or_default();
+        graph.normalize_for_group(kind);
+        let did_change = {
+            let Some(st) = app.ui.projects.editor_state(&file_id) else { return };
+            crate::node_editor::show(ui, kind, &mut graph, st);
+            let c = st.changed;
+            st.changed = false;
+            c
+        };
+        if let Some(o) = app.ui.projects.open.as_mut()
+            && let Some(f) = o.project.file_mut(&file_id)
+        {
+            f.logic = Some(graph);
+        }
+        if did_change {
+            changed = true;
+        }
     });
+    if changed && let Err(e) = save_now(app) {
+        app.show_error(save_error(&e));
+    }
 }
 
 /// A faint grid over the dark canvas.
@@ -883,7 +932,11 @@ mod tests {
         let ui = project.add_file(FileKind::Ui, "home", 120.0, -40.0).unwrap();
         assert_ne!(main, ui);
         project.set_visual(&ui, b"figcraft bytes".to_vec());
-        project.set_logic(&main, serde_json::json!({"nodes": []}));
+        let graph = crate::logic::LogicGraph {
+            nodes: vec![crate::logic::LogicNode { id: 1, kind: crate::logic::NodeKind::OnReady, x: 0.0, y: 0.0, props: Default::default() }],
+            links: vec![],
+        };
+        project.set_logic(&main, graph.clone());
         let path = dir.0.join("app.vxs");
         save_to_path(&path, &project).unwrap();
         let mut loaded = load_from_path(&path).unwrap();
@@ -892,7 +945,7 @@ mod tests {
         let lf = loaded.file(&ui).unwrap();
         assert_eq!(lf.visual.as_deref(), Some(&b"figcraft bytes"[..]));
         assert!((lf.x - 120.0).abs() < 0.001 && (lf.y + 40.0).abs() < 0.001);
-        assert_eq!(loaded.file(&main).unwrap().logic, Some(serde_json::json!({"nodes": []})));
+        assert_eq!(loaded.file(&main).unwrap().logic, Some(graph));
         // Main is unique: a second one is refused.
         assert!(!loaded.can_add(FileKind::Main));
         assert!(loaded.add_file(FileKind::Main, "again", 0.0, 0.0).is_err());

@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+
+use crate::logic::LogicGraph;
 
 /// The extension of a saved project container.
 pub const VXS_EXT: &str = ".vxs";
@@ -114,7 +115,7 @@ pub struct ProjectFile {
     /// The IR node graph of a logic file (Main / Engine / Network), persisted as
     /// `files/<id>.logic.json`.
     #[serde(skip)]
-    pub logic: Option<Value>,
+    pub logic: Option<LogicGraph>,
     /// The `.figcraft` bytes of a UI file, persisted as `files/<id>.figcraft`.
     #[serde(skip)]
     pub visual: Option<Vec<u8>>,
@@ -223,7 +224,7 @@ impl Project {
     }
 
     /// Replace a logic file's node graph.
-    pub fn set_logic(&mut self, id: &str, logic: Value) -> bool {
+    pub fn set_logic(&mut self, id: &str, logic: LogicGraph) -> bool {
         match self.file_mut(id) {
             Some(f) => {
                 f.logic = Some(logic);
@@ -401,8 +402,8 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Project, String> {
         }
         file.visual = visuals.remove(&file.id);
         if let Some(raw) = logics.remove(&file.id) {
-            let value: Value = serde_json::from_slice(&raw).map_err(|e| format!("files/{}.logic.json: {e}", file.id))?;
-            file.logic = Some(value);
+            let graph: LogicGraph = serde_json::from_slice(&raw).map_err(|e| format!("files/{}.logic.json: {e}", file.id))?;
+            file.logic = Some(graph);
         }
     }
     for name in &manifest.assets {

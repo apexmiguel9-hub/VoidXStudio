@@ -94,6 +94,7 @@ status = "draft — needs native review"
 "{name} is forgotten on this computer; the file stays on {server}" = "{name} se olvidó en esta computadora; el archivo se queda en {server}"
 "{n} added" = { one = "{n} agregada", other = "{n} agregadas" }
 "Add file" = "Agregar archivo"
+"Add node" = "Agregar nodo"
 "Press + to add your first file" = "Presiona + para agregar tu primer archivo"
 
 [commands]
