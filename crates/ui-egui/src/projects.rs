@@ -31,9 +31,13 @@ const TEXT: Color32 = Color32::from_rgb(0xf2, 0xf4, 0xf8);
 const TEXT2: Color32 = Color32::from_rgb(0x8b, 0x93, 0xa3);
 const TEXT3: Color32 = Color32::from_rgb(0x5b, 0x62, 0x70);
 const GRID: Color32 = Color32::from_rgb(0x1a, 0x1d, 0x26);
-/// A Worldspace card's size.
+/// A Worldspace card's base size (world units; scaled by the canvas zoom). About half the old
+/// height, so a phone shows several cards without scrolling.
 const CARD_W: f32 = 300.0;
-const CARD_H: f32 = 170.0;
+const CARD_H: f32 = 88.0;
+/// The Worldspace canvas zoom bounds.
+const MIN_ZOOM: f32 = 0.45;
+const MAX_ZOOM: f32 = 2.6;
 /// The top bar the project screens draw in place of the tab bar.
 const HEADER_H: f32 = 56.0;
 /// A pending project save waits this long after the last change (seconds).
@@ -104,6 +108,9 @@ pub struct Open {
     pub editor: crate::node_editor::NodeEditorState,
     /// The file [`Open::editor`] belongs to.
     pub editor_for: Option<String>,
+    /// The Worldspace view: pan (screen offset) and zoom of the canvas the cards live on.
+    pub world_pan: egui::Vec2,
+    pub world_zoom: f32,
 }
 
 /// The projects state, in [`crate::UiState`].
@@ -123,8 +130,6 @@ pub struct Projects {
     pub add_open: bool,
     /// The name being typed for the new file.
     pub add_name: String,
-    /// The Worldspace canvas rect last drawn (cards stay inside it).
-    canvas: Option<Rect>,
     /// The window had the keyboard when the last frame ran: losing it saves at once.
     was_focused: bool,
     /// When (monotonic seconds) a pending project save is due (`None`: nothing pending).
@@ -208,12 +213,13 @@ pub fn open_project(app: &mut FigApp, path: &Path) -> bool {
                 prev_uid: None,
                 editor: Default::default(),
                 editor_for: None,
+                world_pan: egui::Vec2::ZERO,
+                world_zoom: 1.0,
             });
             p.overlay_open = false;
             p.add_open = false;
             p.add_name.clear();
             p.save_at = None;
-            p.canvas = None;
             app.ui.home = false;
             true
         }
@@ -478,15 +484,51 @@ pub fn header(app: &mut FigApp, ui: &mut Ui) {
     });
 }
 
-/// The Worldspace: the project's files as draggable cards over a dark canvas, with the Add
-/// button and its overlay.
+/// The Worldspace: the project's files as draggable cards over a pannable, zoomable dark canvas,
+/// with the Add button and its overlay. The header is drawn by `frame` (once per frame), not here.
+///
+/// Gestures match the editor canvas: two fingers pan and zoom together, pinch and Cmd/Ctrl+scroll
+/// zoom, the wheel pans. One finger drags a card (it moves; a tap on the card does nothing) and
+/// only "Editar" opens the file. Main's play is a separate, still inert button.
 pub fn worldspace(app: &mut FigApp, ui: &mut Ui) {
-    header(app, ui);
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(BG)).show(ui, |ui| {
         let rect = ui.max_rect();
-        app.ui.projects.canvas = Some(rect);
-        paint_grid(ui.painter(), rect);
-        let card_w = CARD_W.min(rect.width() - 24.0).max(120.0);
+
+        // The view (pan + zoom) and its gestures.
+        let (mut pan, mut zoom) = app.ui.projects.open.as_ref().map_or((egui::Vec2::ZERO, 1.0), |o| (o.world_pan, o.world_zoom));
+        let pointer = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
+        if let Some(mt) = ui.input(|i| i.multi_touch()) {
+            if (mt.zoom_delta - 1.0).abs() > 0.001 {
+                let old = zoom;
+                zoom = (zoom * mt.zoom_delta).clamp(MIN_ZOOM, MAX_ZOOM);
+                pan = zoom_about(pan, old, zoom, mt.start_pos, rect.center());
+            }
+            pan += mt.translation_delta;
+        } else {
+            let pinch = ui.input(|i| i.zoom_delta());
+            let scroll = ui.input(|i| i.smooth_scroll_delta);
+            if (pinch - 1.0).abs() > 0.001 {
+                let old = zoom;
+                zoom = (zoom * pinch).clamp(MIN_ZOOM, MAX_ZOOM);
+                pan = zoom_about(pan, old, zoom, pointer, rect.center());
+            } else if scroll != egui::Vec2::ZERO {
+                if ui.input(|i| i.modifiers.command || i.modifiers.ctrl) {
+                    let old = zoom;
+                    zoom = (zoom * (scroll.y / 200.0).exp()).clamp(MIN_ZOOM, MAX_ZOOM);
+                    pan = zoom_about(pan, old, zoom, pointer, rect.center());
+                } else {
+                    pan += scroll;
+                }
+            }
+        }
+        if let Some(open) = app.ui.projects.open.as_mut() {
+            open.world_pan = pan;
+            open.world_zoom = zoom;
+        }
+
+        paint_grid(ui.painter(), rect, pan, zoom);
+        let card_w = CARD_W.min(rect.width() - 24.0).max(120.0) * zoom;
+        let card_h = CARD_H * zoom;
         let ids: Vec<(String, String, FileKind)> = app
             .ui
             .projects
@@ -499,34 +541,38 @@ pub fn worldspace(app: &mut FigApp, ui: &mut Ui) {
         }
         let mut saved = false;
         let mut enter = None;
+        // A card only drags with one finger; two fingers pan and zoom the canvas instead.
+        let single = ui.input(|i| i.multi_touch().is_none());
         for (id, name, kind) in &ids {
-            let lim_x = ((rect.width() - card_w) / 2.0 - 8.0).max(0.0);
-            let lim_y = ((rect.height() - CARD_H) / 2.0 - 8.0).max(0.0);
-            let (x, y) = app
-                .ui
-                .projects
-                .open
-                .as_ref()
-                .and_then(|o| o.project.file(id))
-                .map_or((0.0, 0.0), |f| (f.x.clamp(-lim_x, lim_x), f.y.clamp(-lim_y, lim_y)));
-            let card = Rect::from_center_size(rect.center() + vec2(x, y), vec2(card_w, CARD_H));
-            let resp = ui.interact(card, ui.scope_id().with(("card", id)), Sense::click_and_drag());
-            if resp.dragged() {
-                let d = resp.drag_delta();
+            let (wx, wy) = app.ui.projects.open.as_ref().and_then(|o| o.project.file(id)).map_or((0.0, 0.0), |f| (f.x, f.y));
+            let center = rect.center().to_vec2() + pan + vec2(wx, wy) * zoom;
+            let layout = card_layout(Rect::from_center_size(center.to_pos2(), vec2(card_w, card_h)), *kind);
+            // The body moves the card when dragged; a tap on it does nothing.
+            let body = ui.interact(layout.card, ui.scope_id().with(("card", id)), Sense::click_and_drag());
+            if single && body.dragged() {
+                let d = body.drag_delta() / zoom;
                 if let Some(open) = app.ui.projects.open.as_mut()
                     && let Some(f) = open.project.file_mut(id)
                 {
-                    f.x = (f.x + d.x).clamp(-lim_x, lim_x);
-                    f.y = (f.y + d.y).clamp(-lim_y, lim_y);
+                    f.x += d.x;
+                    f.y += d.y;
                 }
             }
-            if resp.drag_stopped() {
+            if body.drag_stopped() {
                 saved = true;
             }
-            if resp.clicked() && !resp.dragged() {
+            // "Editar" sits on top of the body and is the only way in.
+            let edit = ui.interact(layout.edit, ui.scope_id().with(("card_edit", id)), Sense::click());
+            a11y::button(&edit, &format!("{}: {}", tr("Edit"), name));
+            if edit.clicked() {
                 enter = Some(id.clone());
             }
-            draw_card(ui, card, name, *kind, resp.hovered());
+            // Main's play: a separate button, inert for now.
+            if let Some(play) = layout.play {
+                let play_resp = ui.interact(play, ui.scope_id().with(("card_play", id)), Sense::click());
+                a11y::button(&play_resp, kind.label());
+            }
+            draw_card(ui, &layout, name, *kind, body.hovered() || edit.hovered());
         }
         if saved && let Err(e) = save_now(app) {
             app.show_error(save_error(&e));
@@ -534,7 +580,7 @@ pub fn worldspace(app: &mut FigApp, ui: &mut Ui) {
         if let Some(id) = enter {
             enter_workspace(app, &id);
         }
-        // The one Add button, at the bottom right.
+        // The one Add button, at the bottom right (fixed on screen).
         let fab = Rect::from_min_size(rect.max - vec2(24.0 + 56.0, 24.0 + 56.0), vec2(56.0, 56.0));
         let resp = ui.interact(fab, ui.scope_id().with("fab"), Sense::click());
         a11y::button(&resp, tr("Add file"));
@@ -552,41 +598,86 @@ pub fn worldspace(app: &mut FigApp, ui: &mut Ui) {
     }
 }
 
-/// A card: tinted body, neon border and glow, the name in a pill on top, the kind's icon, the
-/// `<> Edit` action and the kind's description below.
-fn draw_card(ui: &Ui, card: Rect, name: &str, kind: FileKind, hovered: bool) {
+/// Where a card's parts sit, for drawing and for the tap targets.
+struct CardLayout {
+    card: Rect,
+    icon: Rect,
+    name: Rect,
+    subtitle: Rect,
+    edit: Rect,
+    play: Option<Rect>,
+}
+
+fn card_layout(card: Rect, kind: FileKind) -> CardLayout {
+    let z = card.height() / CARD_H;
+    let icon = Rect::from_min_size(pos2(card.min.x + 16.0 * z, card.center().y - 20.0 * z), vec2(40.0 * z, 40.0 * z));
+    let edit_w = 78.0 * z;
+    let edit = Rect::from_min_size(pos2(card.max.x - edit_w - 12.0 * z, card.center().y - 14.0 * z), vec2(edit_w, 28.0 * z));
+    let play =
+        (kind == FileKind::Main).then_some(Rect::from_min_size(pos2(icon.max.x + 5.0 * z, icon.center().y - 9.0 * z), vec2(18.0 * z, 18.0 * z)));
+    let text_x = icon.max.x + 12.0 * z;
+    let text_w = (edit.min.x - 8.0 * z - text_x).max(20.0);
+    let name = Rect::from_min_size(pos2(text_x, card.center().y - 18.0 * z), vec2(text_w, 18.0 * z));
+    let subtitle = Rect::from_min_size(pos2(text_x, card.center().y + 1.0 * z), vec2(text_w, 17.0 * z));
+    CardLayout { card, icon, name, subtitle, edit, play }
+}
+
+/// The pan that keeps the world point under `point` fixed while the zoom goes `old` → `new`
+/// (zoom towards the pointer or the pinch centre).
+fn zoom_about(pan: egui::Vec2, old: f32, new: f32, point: egui::Pos2, center: egui::Pos2) -> egui::Vec2 {
+    let k = new / old;
+    let d = point.to_vec2() - center.to_vec2();
+    egui::Vec2::new(d.x * (1.0 - k) + pan.x * k, d.y * (1.0 - k) + pan.y * k)
+}
+
+/// A card: tinted body, neon border and glow, the kind's icon on the left (Main also a separate,
+/// still inert play button), the name and its description centred, and the `<> Edit` action on the
+/// right. Compact (about half the old height) so a phone shows several cards at once.
+fn draw_card(ui: &Ui, layout: &CardLayout, name: &str, kind: FileKind, hovered: bool) {
     let painter = ui.painter();
     let color = kind_color(kind);
-    let radius = CornerRadius::same(16);
-    painter.rect_stroke(card.expand(2.0), CornerRadius::same(18), Stroke::new(3.0, alpha(color, if hovered { 70 } else { 42 })), StrokeKind::Outside);
-    painter.rect_stroke(card.expand(5.0), CornerRadius::same(20), Stroke::new(2.0, alpha(color, if hovered { 34 } else { 18 })), StrokeKind::Outside);
+    let card = layout.card;
+    let z = card.height() / CARD_H;
+    let radius = CornerRadius::same((16.0 * z).max(6.0) as u8);
+    painter.rect_stroke(
+        card.expand(2.0 * z),
+        CornerRadius::same((18.0 * z).max(6.0) as u8),
+        Stroke::new(3.0 * z, alpha(color, if hovered { 70 } else { 42 })),
+        StrokeKind::Outside,
+    );
+    painter.rect_stroke(
+        card.expand(5.0 * z),
+        CornerRadius::same((20.0 * z).max(6.0) as u8),
+        Stroke::new(2.0 * z, alpha(color, if hovered { 34 } else { 18 })),
+        StrokeKind::Outside,
+    );
     painter.rect_filled(card, radius, tint(BG, color, if hovered { 0.16 } else { 0.10 }));
-    painter.rect_stroke(card, radius, Stroke::new(2.0, color), StrokeKind::Inside);
-    // The name pill, centred at the top.
-    let name_w = painter.layout_no_wrap(name.to_string(), semibold(13.0), TEXT).size().x;
-    let pill_w = (name_w + 32.0).min(card.width() - 32.0).max(64.0);
-    let pill = Rect::from_center_size(pos2(card.center().x, card.min.y + 30.0), vec2(pill_w, 28.0));
-    painter.rect_filled(pill, CornerRadius::same(14), Color32::from_rgb(0x0b, 0x0c, 0x10));
-    painter.rect_stroke(pill, CornerRadius::same(14), Stroke::new(1.0, alpha(color, 110)), StrokeKind::Inside);
-    painter.text(pill.center(), Align2::CENTER_CENTER, widgets::elide_font(ui, name, pill_w - 20.0, semibold(13.0)), semibold(13.0), TEXT);
-    // The kind's icon on the left (Main also carries the drop-down chevron).
-    let icon = Rect::from_min_size(pos2(card.min.x + 26.0, card.center().y + 2.0), vec2(52.0, 52.0));
-    lucide::paint(painter, icon, kind_icon(kind), color);
-    if kind == FileKind::Main {
-        let chev = Rect::from_min_size(pos2(icon.max.x + 6.0, icon.center().y - 8.0), vec2(16.0, 16.0));
-        lucide::paint(painter, chev, Lucide::ChevronDown, color);
+    painter.rect_stroke(card, radius, Stroke::new(2.0 * z, color), StrokeKind::Inside);
+    // The kind's icon on the left; Main's play is a separate (inert) button beside it.
+    lucide::paint(painter, layout.icon, kind_icon(kind), color);
+    if let Some(play) = layout.play {
+        lucide::paint(painter, play, Lucide::ChevronDown, color);
     }
-    // The edit action on the right, in the kind's colour.
-    let edit = format!("<> {}", tr("Edit"));
-    painter.text(pos2(card.max.x - 22.0, icon.center().y), Align2::RIGHT_CENTER, edit, semibold(13.0), color);
-    // The kind's description below.
+    // The name and the description, centred between the icon and the edit action.
+    let name_font = semibold((13.0 * z).max(6.0));
     painter.text(
-        pos2(card.min.x + 26.0, card.max.y - 20.0),
+        pos2(layout.name.min.x, layout.name.center().y),
         Align2::LEFT_CENTER,
-        widgets::elide(ui, kind.description(), card.width() - 52.0),
-        regular(12.0),
+        widgets::elide_font(ui, name, layout.name.width(), name_font.clone()),
+        name_font,
+        TEXT,
+    );
+    let sub_font = regular((11.0 * z).max(5.0));
+    painter.text(
+        pos2(layout.subtitle.min.x, layout.subtitle.center().y),
+        Align2::LEFT_CENTER,
+        widgets::elide_font(ui, kind.description(), layout.subtitle.width(), sub_font.clone()),
+        sub_font,
         TEXT2,
     );
+    // The edit action on the right, in the kind's colour, on a faint pill so it reads as a button.
+    painter.rect_filled(layout.edit, CornerRadius::same((14.0 * z).max(5.0) as u8), alpha(color, if hovered { 44 } else { 26 }));
+    painter.text(layout.edit.center(), Align2::CENTER_CENTER, format!("<> {}", tr("Edit")), semibold((12.0 * z).max(6.0)), color);
 }
 
 /// The Worldspace's Add overlay: the file name and the four kinds (Main only while the project
@@ -676,17 +767,13 @@ fn add_file(app: &mut FigApp, kind: FileKind) {
     }
 }
 
-/// A spawn position for a new card: a loose grid around the canvas centre, clamped to what is
-/// visible.
+/// A spawn position for a new card: a grid in world units around the canvas centre, spaced wider
+/// than a card so new cards never overlap each other.
 fn spawn_pos(app: &FigApp) -> (f32, f32) {
-    let Some(rect) = app.ui.projects.canvas else { return (0.0, 0.0) };
     let n = app.ui.projects.open.as_ref().map_or(0, |o| o.project.files.len()) as f32;
-    let card_w = CARD_W.min(rect.width() - 24.0).max(120.0);
-    let lim_x = ((rect.width() - card_w) / 2.0 - 8.0).max(0.0);
-    let lim_y = ((rect.height() - CARD_H) / 2.0 - 8.0).max(0.0);
-    let x = if n < 3.0 { (n - 1.0) * lim_x * 0.6 } else { (((n - 1.0) % 3.0) - 1.0) * lim_x * 0.6 };
-    let y = if n < 3.0 { 0.0 } else { (((n - 1.0) / 3.0).floor() - 1.0) * lim_y * 0.6 };
-    (x.clamp(-lim_x, lim_x), y.clamp(-lim_y, lim_y))
+    let col = (n % 3.0) - 1.0;
+    let row = (n / 3.0).floor();
+    (col * (CARD_W + 34.0), row * (CARD_H + 30.0) - 44.0)
 }
 
 /// The Home overlay: the saved projects (newest first, with their thumbnails) and a name field
@@ -820,7 +907,7 @@ fn decode_texture(ctx: &egui::Context, bytes: &[u8], path: &Path) -> Option<egui
 /// The Workspace of a Main/Engine/Network file: its node editor over the dark canvas. The graph
 /// is taken out, edited in place and put back; when the editor flags a change, the project saves.
 pub fn logic_screen(app: &mut FigApp, ui: &mut Ui) {
-    header(app, ui);
+    // The header is drawn by `frame` (once per frame), not here.
     let mut changed = false;
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(BG)).show(ui, |ui| {
         let Some((file_id, kind)) =
@@ -853,18 +940,36 @@ pub fn logic_screen(app: &mut FigApp, ui: &mut Ui) {
     }
 }
 
-/// A faint grid over the dark canvas.
-fn paint_grid(painter: &egui::Painter, rect: Rect) {
-    let step = 32.0;
-    let mut x = (rect.min.x / step).ceil() * step;
-    while x < rect.max.x {
-        painter.line_segment([pos2(x, rect.min.y), pos2(x, rect.max.y)], Stroke::new(1.0, GRID));
-        x += step;
+/// A faint grid over the dark canvas, aligned to the world origin (`rect.center + pan`) and spaced
+/// by the zoom, so it travels with the cards as the canvas is panned and zoomed.
+fn paint_grid(painter: &egui::Painter, rect: Rect, pan: egui::Vec2, zoom: f32) {
+    let step = 32.0 * zoom;
+    if step < 5.0 {
+        return;
     }
-    let mut y = (rect.min.y / step).ceil() * step;
-    while y < rect.max.y {
-        painter.line_segment([pos2(rect.min.x, y), pos2(rect.max.x, y)], Stroke::new(1.0, GRID));
-        y += step;
+    let cx = rect.center().x + pan.x;
+    let cy = rect.center().y + pan.y;
+    let mut k = (((rect.min.x - cx) / step).floor() as i64) - 1;
+    loop {
+        let x = cx + k as f32 * step;
+        if x > rect.max.x {
+            break;
+        }
+        if x >= rect.min.x {
+            painter.line_segment([pos2(x, rect.min.y), pos2(x, rect.max.y)], Stroke::new(1.0, GRID));
+        }
+        k += 1;
+    }
+    let mut ky = (((rect.min.y - cy) / step).floor() as i64) - 1;
+    loop {
+        let y = cy + ky as f32 * step;
+        if y > rect.max.y {
+            break;
+        }
+        if y >= rect.min.y {
+            painter.line_segment([pos2(rect.min.x, y), pos2(rect.max.x, y)], Stroke::new(1.0, GRID));
+        }
+        ky += 1;
     }
 }
 
@@ -1058,5 +1163,119 @@ mod tests {
         assert!(open_project(&mut app, &path));
         enter_workspace(&mut app, &ui_id);
         assert_eq!(app.session.doc().unwrap().name, "Renamed");
+    }
+
+    // ---- The Worldspace/Workspace screens, drawn headless through the real app. ----
+
+    use crate::layers_drag_tests::Ui as Harness;
+    use crate::live_tests::{flat, texts};
+    use egui::{Event, Modifiers, PointerButton, Pos2};
+
+    fn shapes(u: &mut Harness) -> Vec<egui::Shape> {
+        flat(&u.frame_output(vec![]).shapes)
+    }
+
+    /// A unique, writable `.vxs` path for a test (`save_now` creates the folder it needs).
+    fn test_vxs(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("figcraft-projects-test-{}-{}-{}.vxs", std::process::id(), name, NEXT.fetch_add(1, Ordering::Relaxed)))
+    }
+
+    /// An app with an open project on `screen`, holding one `kind` file at world (0, 0) — so its
+    /// card sits at the canvas centre (the canvas is the window under the 56 pt header).
+    fn open_project_ui(screen: Screen, kind: FileKind) -> Harness {
+        let mut u = Harness::new(figcraft_engine::Session::empty());
+        let mut project = new_project("Test");
+        let id = project.add_file(kind, "file", 0.0, 0.0).unwrap();
+        u.app.ui.home = false;
+        u.app.ui.projects.open = Some(Open {
+            path: test_vxs("ws"),
+            project,
+            screen,
+            file_id: (screen == Screen::Workspace).then_some(id),
+            doc: None,
+            prev_uid: None,
+            editor: Default::default(),
+            editor_for: None,
+            world_pan: egui::Vec2::ZERO,
+            world_zoom: 1.0,
+        });
+        u
+    }
+
+    fn click(u: &mut Harness, p: Pos2) {
+        for pressed in [true, false] {
+            u.frame(vec![
+                Event::PointerMoved(p),
+                Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE },
+            ]);
+        }
+        u.frame(vec![]);
+    }
+
+    fn drag(u: &mut Harness, from: Pos2, to: Pos2) {
+        u.frame(vec![Event::PointerMoved(from)]);
+        u.frame(vec![Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+        for i in 1..=6 {
+            let t = i as f32 / 6.0;
+            u.frame(vec![Event::PointerMoved(Pos2::new(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t))]);
+        }
+        u.frame(vec![Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+        u.frame(vec![]);
+    }
+
+    /// The centre of the card's "<> Edit" action, whatever the UI language.
+    fn edit_button_center(shapes: &[egui::Shape]) -> Pos2 {
+        let (_, p, size) = texts(shapes).into_iter().find(|(t, _, _)| t.starts_with("<> ")).expect("the Edit action");
+        p + size / 2.0
+    }
+
+    /// Bug 1: the Worldspace header — and its title — is drawn once, not twice (the doubled header
+    /// used to repeat the panel and widget ids).
+    #[test]
+    fn the_worldspace_header_is_drawn_once() {
+        let mut u = open_project_ui(Screen::Worldspace, FileKind::Ui);
+        let s = shapes(&mut u);
+        let n = texts(&s).iter().filter(|(t, _, _)| t == "Worldspace").count();
+        assert_eq!(n, 1, "the header title must appear once (it used to be drawn twice), found {n}");
+    }
+
+    /// Bug 2: the Workspace's back arrow returns to the Worldspace, not Home.
+    #[test]
+    fn the_workspace_back_button_returns_to_the_worldspace() {
+        let mut u = open_project_ui(Screen::Workspace, FileKind::Engine);
+        u.frame(vec![]);
+        // The back button sits at the top-left of the header.
+        click(&mut u, Pos2::new(28.0, 28.0));
+        let open = u.app.ui.projects.open.as_ref().unwrap();
+        assert_eq!(open.screen, Screen::Worldspace, "back returns to the Worldspace");
+        assert!(!u.app.ui.home, "and stays inside the project, not Home");
+    }
+
+    /// Bug 4: tapping a card does not open it; only its "Editar" action does.
+    #[test]
+    fn only_editar_opens_a_card() {
+        // Tapping the card body (its centre, away from "Editar") leaves the Worldspace untouched.
+        let mut u = open_project_ui(Screen::Worldspace, FileKind::Ui);
+        u.frame(vec![]);
+        click(&mut u, Pos2::new(720.0, 478.0));
+        assert_eq!(u.app.ui.projects.open.as_ref().unwrap().screen, Screen::Worldspace, "tapping the card body must not open it");
+
+        // Tapping "Editar" opens the file's Workspace.
+        let mut u = open_project_ui(Screen::Worldspace, FileKind::Ui);
+        u.frame(vec![]);
+        let edit = edit_button_center(&shapes(&mut u));
+        click(&mut u, edit);
+        assert_eq!(u.app.ui.projects.open.as_ref().unwrap().screen, Screen::Workspace, "Editar opens the file");
+    }
+
+    /// Bug 4: dragging a card moves it.
+    #[test]
+    fn dragging_a_card_moves_it() {
+        let mut u = open_project_ui(Screen::Worldspace, FileKind::Ui);
+        u.frame(vec![]);
+        let before = u.app.ui.projects.open.as_ref().unwrap().project.files[0].x;
+        drag(&mut u, Pos2::new(720.0, 478.0), Pos2::new(840.0, 478.0));
+        let after = u.app.ui.projects.open.as_ref().unwrap().project.files[0].x;
+        assert!(after > before + 50.0, "dragging the card moves it right (from {before} to {after})");
     }
 }
