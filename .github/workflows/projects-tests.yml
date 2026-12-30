@@ -1,0 +1,63 @@
+name: projects-tests
+
+# Puerta enfocada de la línea VoidXStudio: solo los tests de proyectos, guardado,
+# Worldspace y nodos (más el catálogo i18n del que viven las cadenas de esas
+# pantallas). No corre la puerta de escritorio completa: la deuda de clippy que
+# tiene vive allá, no acá — este job existe para que el trabajo de proyectos
+# tenga una señal verde propia y rápida en cada push.
+on:
+  push:
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/projects-tests.yml'
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+# Un push nuevo cancela el run viejo de la misma rama: no acumulan.
+concurrency:
+  group: projects-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Las mismas fuentes que usa la compilación de la .so, para que los tests
+      # midan con las mismas caras. figcraft-ui-egui no depende de eframe/winit:
+      # los tests corren headless y no hacen falta libs del sistema.
+      - name: Check out craft-fonts
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/craft-fonts
+          ref: 43913056ce82a3fdad0ef69f6b88d1dc922a8104
+          path: craft-fonts
+
+      - name: Instalar toolchain de Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Poner el rustc por delante de el de la imagen
+        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Regenerar Cargo.lock si hace falta
+        run: cargo generate-lockfile --quiet
+
+      - name: Cache de target/
+        uses: actions/cache@v4
+        with:
+          path: target
+          key: projects-tests-${{ hashFiles('Cargo.lock') }}
+          restore-keys: projects-tests-
+
+      - name: Tests de proyectos, guardado, Worldspace y nodos
+        env:
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
+        run: cargo test -p figcraft-ui-egui --lib -- projects::tests node_editor::tests logic::audit_tests i18n::tests
