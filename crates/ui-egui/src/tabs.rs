@@ -111,6 +111,21 @@ fn tab_drop_position(visible: &[(usize, Rect)], from: usize, pointer_x: f32) -> 
 /// the canvas (the main menu and then Edit), which is too much for the action used all the time.
 /// The mobile top bar ([`crate::mobile_top_bar`]) places the same buttons, not a copy of them.
 pub(crate) fn history_buttons(app: &mut FigApp, ui: &mut Ui, t: &Tokens, x: f32, rect: Rect) {
+    history_buttons_colored(app, ui, x, rect, t.icon, t.text_tertiary, t.hover)
+}
+
+/// The undo / redo / delete trio with explicit ink, so a dark bar — the VoidXStudio project
+/// header — reuses the editor's own buttons (same commands, enable rules, a11y and tips) without
+/// the light-theme tokens.
+pub(crate) fn history_buttons_colored(
+    app: &mut FigApp,
+    ui: &mut Ui,
+    x: f32,
+    rect: Rect,
+    enabled_ink: Color32,
+    disabled_ink: Color32,
+    hover_bg: Color32,
+) {
     let history = app.session.ds().map(|d| (d.history.undo.len(), d.history.redo.len())).unwrap_or((0, 0));
     let can_delete = !app.session.selection().is_empty();
     for (i, (icon, enabled, label, command)) in [
@@ -125,9 +140,9 @@ pub(crate) fn history_buttons(app: &mut FigApp, ui: &mut Ui, t: &Tokens, x: f32,
         let resp = ui.interact(r, ui.scope_id().with(("history", i)), Sense::click()).tip(crate::shortcuts::tip(label, command));
         crate::a11y::button(&resp, label);
         if enabled && resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(r, CornerRadius::same(5), hover_bg);
         }
-        icons::paint(ui.painter(), r.shrink(7.0), icon, if enabled { t.icon } else { t.text_tertiary });
+        icons::paint(ui.painter(), r.shrink(7.0), icon, if enabled { enabled_ink } else { disabled_ink });
         if enabled && resp.clicked() {
             app.run(command, json!({}));
         }

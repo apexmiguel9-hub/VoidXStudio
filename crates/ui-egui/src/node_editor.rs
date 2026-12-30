@@ -15,6 +15,7 @@ use crate::logic::{LogicGraph, LogicNode, NodeKind, NodeLink, NodeProps};
 use crate::project::FileKind;
 use crate::projects::kind_color;
 use crate::theme::{regular, semibold};
+use crate::widgets;
 
 /// The dark canvas palette (the project screens are dark whatever the app theme).
 const CANVAS: Color32 = Color32::from_rgb(0x12, 0x13, 0x17);
@@ -180,7 +181,8 @@ fn draw_cables(painter: &egui::Painter, scene: &Scene, graph: &LogicGraph, links
             (0.35, 1.2, 110, 1.0, 2.4 * scene.zoom.max(0.7))
         };
         let base = with_alpha(accent, (alpha * 255.0) as u8);
-        painter.add(egui::Shape::line(bezier_points(from_p, to_p), Stroke::new(width.max(1.0), base)));
+        // The cable's thickness scales with the zoom, so it stays proportional to the nodes it joins.
+        painter.add(egui::Shape::line(bezier_points(from_p, to_p), Stroke::new((width * scene.zoom).max(1.0), base)));
         let pulse_pos = sample_bezier(from_p, to_p, ((scene.time * speed) as f32).fract());
         painter.circle_filled(pulse_pos, pulse_r * 1.8, with_alpha(accent, pulse_alpha / 3));
         painter.circle_filled(pulse_pos, pulse_r, with_alpha(WHITE, pulse_alpha));
@@ -213,7 +215,10 @@ fn draw_node(
         StrokeKind::Inside,
     );
     painter.rect_filled(header, CornerRadius { nw: (10.0 * zoom).max(4.0) as u8, ne: (10.0 * zoom).max(4.0) as u8, sw: 0, se: 0 }, scene.accent);
-    painter.text(pos2(header.min.x + 8.0 * zoom, header.center().y), Align2::LEFT_CENTER, n.kind.label(), semibold((12.0 * zoom).max(4.0)), WHITE);
+    // The label scales with the node and is cut to fit, leaving room for the delete button.
+    let title_font = semibold((12.0 * zoom).max(4.0));
+    let title = widgets::elide_font(ui, n.kind.label(), (header.width() - 34.0 * zoom).max(8.0), title_font.clone());
+    painter.text(pos2(header.min.x + 8.0 * zoom, header.center().y), Align2::LEFT_CENTER, title, title_font, WHITE);
 
     let del = Rect::from_min_size(pos2(header.max.x - 22.0 * zoom, header.min.y + 4.0 * zoom), vec2(18.0 * zoom, 18.0 * zoom));
     let del_resp = ui.interact(del, ui.scope_id().with(("node_del", n.id)), Sense::click());
@@ -252,7 +257,9 @@ fn draw_node(
         let resp = ui.interact(r, ui.scope_id().with(("in_btn", n.id)), Sense::click());
         a11y::button(&resp, tr("Input"));
         painter.rect_filled(r, CornerRadius::same(8), if resp.hovered() { ROW_HOVER } else { ROW_BG });
-        painter.text(r.center(), Align2::CENTER_CENTER, format!("⬅ {}", tr("Input")), regular((11.0 * zoom).max(10.0)), WHITE);
+        let font = regular((11.0 * zoom).max(10.0));
+        let text = widgets::elide_font(ui, &format!("⬅ {}", tr("Input")), (btn_w - 10.0 * zoom).max(8.0), font.clone());
+        painter.text(r.center(), Align2::CENTER_CENTER, text, font, WHITE);
         if resp.clicked() {
             st.selected_node = Some(n.id);
             let port = n.kind.inputs().first().map_or("execute", |p| p.name).to_string();
@@ -265,7 +272,9 @@ fn draw_node(
         let resp = ui.interact(r, ui.scope_id().with(("out_btn", n.id)), Sense::click());
         a11y::button(&resp, tr("Output"));
         painter.rect_filled(r, CornerRadius::same(8), if resp.hovered() { ROW_HOVER } else { ROW_BG });
-        painter.text(r.center(), Align2::CENTER_CENTER, format!("{} ➡", tr("Output")), regular((11.0 * zoom).max(10.0)), WHITE);
+        let font = regular((11.0 * zoom).max(10.0));
+        let text = widgets::elide_font(ui, &format!("{} ➡", tr("Output")), (btn_w - 10.0 * zoom).max(8.0), font.clone());
+        painter.text(r.center(), Align2::CENTER_CENTER, text, font, WHITE);
         if resp.clicked() {
             st.selected_node = Some(n.id);
             let port = n.kind.outputs().first().map_or("out", |p| p.name).to_string();
@@ -290,7 +299,9 @@ fn draw_node_pills(
     let zoom = scene.zoom;
     let mut py = nr.min.y + 28.0 * zoom + 8.0 * zoom;
     for line in prop_preview(&n.props, n.kind) {
-        painter.text(pos2(nr.min.x + 10.0 * zoom, py), Align2::LEFT_TOP, line, regular((10.0 * zoom).max(4.0)), GRAY);
+        let font = regular((10.0 * zoom).max(4.0));
+        let text = widgets::elide_font(ui, &line, (nr.width() - 20.0 * zoom).max(8.0), font.clone());
+        painter.text(pos2(nr.min.x + 10.0 * zoom, py), Align2::LEFT_TOP, text, font, GRAY);
         py += 14.0 * zoom;
     }
     py += 2.0 * zoom;
@@ -307,7 +318,8 @@ fn draw_node_pills(
         let g = painter.layout_no_wrap(label.clone(), font.clone(), WHITE);
         let pill = Rect::from_min_size(pos2(nr.min.x + 8.0 * zoom, py), vec2((g.size().x + 28.0 * zoom).min(nr.width() - 16.0 * zoom), 18.0 * zoom));
         painter.rect_filled(pill, CornerRadius::same(9), ROW_BG);
-        painter.text(pos2(pill.min.x + 6.0 * zoom, pill.center().y), Align2::LEFT_CENTER, label, font, Color32::from_gray(220));
+        let text = widgets::elide_font(ui, &label, (pill.width() - 22.0 * zoom).max(8.0), font.clone());
+        painter.text(pos2(pill.min.x + 6.0 * zoom, pill.center().y), Align2::LEFT_CENTER, text, font, Color32::from_gray(220));
         let x_rect = Rect::from_min_size(pos2(pill.max.x - 16.0 * zoom, pill.min.y), vec2(16.0 * zoom, pill.height()));
         let x_resp = ui.interact(
             x_rect,

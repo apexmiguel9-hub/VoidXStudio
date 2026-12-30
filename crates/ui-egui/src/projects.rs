@@ -449,12 +449,17 @@ pub fn tick(app: &mut FigApp, ctx: &egui::Context) {
     }
 }
 
-/// The top bar the project screens draw in place of the tab bar: back, and what is open.
+/// The top bar the project screens draw in place of the tab bar: back, what is open, and — for a
+/// UI file's Workspace — the editor's own undo / redo / delete trio beside the name (the tab bar
+/// that usually carries them is skipped here, so they would otherwise be missing).
 pub fn header(app: &mut FigApp, ui: &mut Ui) {
-    let (title, sub) = match app.ui.projects.open.as_ref() {
-        Some(open) if open.screen == Screen::Worldspace => (tr("Worldspace"), open.project.name.clone()),
-        Some(open) => (tr("Workspace"), open.file_id.as_ref().and_then(|id| open.project.file(id)).map_or("", |f| f.name.as_str()).to_string()),
-        None => (tr("Worldspace"), String::new()),
+    let (title, sub, ui_workspace) = match app.ui.projects.open.as_ref() {
+        Some(open) if open.screen == Screen::Worldspace => (tr("Worldspace"), open.project.name.clone(), false),
+        Some(open) => {
+            let file = open.file_id.as_ref().and_then(|id| open.project.file(id));
+            (tr("Workspace"), file.map_or("", |f| f.name.as_str()).to_string(), file.is_some_and(|f| f.kind.opens_figcraft()))
+        }
+        None => (tr("Worldspace"), String::new(), false),
     };
     egui::Panel::top("project_header").exact_size(HEADER_H).frame(egui::Frame::NONE.fill(HDR)).show(ui, |ui| {
         let rect = ui.max_rect();
@@ -471,15 +476,24 @@ pub fn header(app: &mut FigApp, ui: &mut Ui) {
                 _ => go_home(app),
             }
         }
+        // The trio sits at the right for a UI file's Workspace; the name is elided to leave it
+        // room, so back + name + three buttons fit a phone's width in portrait.
+        let hist_x = rect.max.x - 102.0;
         ui.painter().text(pos2(rect.min.x + 62.0, rect.center().y - 9.0), Align2::LEFT_CENTER, title, semibold(15.0), TEXT);
         if !sub.is_empty() {
+            let sub_right = if ui_workspace { hist_x - 10.0 } else { rect.max.x - 18.0 };
+            let sub_w = (sub_right - (rect.min.x + 62.0)).max(40.0);
             ui.painter().text(
                 pos2(rect.min.x + 62.0, rect.center().y + 10.0),
                 Align2::LEFT_CENTER,
-                widgets::elide(ui, &sub, rect.width() - 80.0),
+                widgets::elide(ui, &sub, sub_w),
                 regular(11.0),
                 TEXT2,
             );
+        }
+        if ui_workspace {
+            // Undo / redo / delete dirty the document, so the project's save tick persists them.
+            crate::tabs::history_buttons_colored(app, ui, hist_x, rect, TEXT, TEXT3, Color32::from_white_alpha(14));
         }
     });
 }
@@ -676,8 +690,11 @@ fn draw_card(ui: &Ui, layout: &CardLayout, name: &str, kind: FileKind, hovered: 
         TEXT2,
     );
     // The edit action on the right, in the kind's colour, on a faint pill so it reads as a button.
+    // It scales with the card and is cut to fit, so it never spills out of its pill.
     painter.rect_filled(layout.edit, CornerRadius::same((14.0 * z).max(5.0) as u8), alpha(color, if hovered { 44 } else { 26 }));
-    painter.text(layout.edit.center(), Align2::CENTER_CENTER, format!("<> {}", tr("Edit")), semibold((12.0 * z).max(6.0)), color);
+    let edit_font = semibold((12.0 * z).max(6.0));
+    let edit_text = widgets::elide_font(ui, &format!("<> {}", tr("Edit")), (layout.edit.width() - 8.0 * z).max(8.0), edit_font.clone());
+    painter.text(layout.edit.center(), Align2::CENTER_CENTER, edit_text, edit_font, color);
 }
 
 /// The Worldspace's Add overlay: the file name and the four kinds (Main only while the project
