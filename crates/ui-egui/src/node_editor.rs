@@ -15,7 +15,6 @@ use crate::logic::{LogicGraph, LogicNode, NodeKind, NodeLink, NodeProps};
 use crate::project::FileKind;
 use crate::projects::kind_color;
 use crate::theme::{regular, semibold};
-use crate::widgets;
 
 /// The dark canvas palette (the project screens are dark whatever the app theme).
 const CANVAS: Color32 = Color32::from_rgb(0x12, 0x13, 0x17);
@@ -204,26 +203,26 @@ fn draw_node(
     let node_resp = ui.interact(nr, id, Sense::click_and_drag());
     let zoom = scene.zoom;
     let is_sel = st.selected_node == Some(n.id);
-    let radius = CornerRadius::same((10.0 * zoom).max(4.0) as u8);
+    // Every measurement is the base node multiplied by `zoom` — corners, border, fonts, buttons and
+    // gaps alike — so a node looks identical at any zoom, only smaller or larger. Nothing is
+    // truncated and no minimum breaks the proportions.
+    let radius = CornerRadius::same((10.0 * zoom) as u8);
     let header = Rect::from_min_size(nr.min, vec2(nr.width(), 28.0 * zoom));
 
     painter.rect_filled(nr, radius, NODE_BG);
     painter.rect_stroke(
         nr,
         radius,
-        Stroke::new(if is_sel { 2.0 } else { 1.0 }, if is_sel || node_resp.hovered() { scene.accent } else { NODE_BORDER }),
+        Stroke::new((if is_sel { 2.0 } else { 1.0 }) * zoom, if is_sel || node_resp.hovered() { scene.accent } else { NODE_BORDER }),
         StrokeKind::Inside,
     );
-    painter.rect_filled(header, CornerRadius { nw: (10.0 * zoom).max(4.0) as u8, ne: (10.0 * zoom).max(4.0) as u8, sw: 0, se: 0 }, scene.accent);
-    // The label scales with the node and is cut to fit, leaving room for the delete button.
-    let title_font = semibold((12.0 * zoom).max(4.0));
-    let title = widgets::elide_font(ui, n.kind.label(), (header.width() - 34.0 * zoom).max(8.0), title_font.clone());
-    painter.text(pos2(header.min.x + 8.0 * zoom, header.center().y), Align2::LEFT_CENTER, title, title_font, WHITE);
+    painter.rect_filled(header, CornerRadius { nw: (10.0 * zoom) as u8, ne: (10.0 * zoom) as u8, sw: 0, se: 0 }, scene.accent);
+    painter.text(pos2(header.min.x + 8.0 * zoom, header.center().y), Align2::LEFT_CENTER, n.kind.label(), semibold(12.0 * zoom), WHITE);
 
     let del = Rect::from_min_size(pos2(header.max.x - 22.0 * zoom, header.min.y + 4.0 * zoom), vec2(18.0 * zoom, 18.0 * zoom));
     let del_resp = ui.interact(del, ui.scope_id().with(("node_del", n.id)), Sense::click());
     a11y::button(&del_resp, tr("Delete node"));
-    painter.text(del.center(), Align2::CENTER_CENTER, "×", regular((14.0 * zoom).max(4.0)), if del_resp.hovered() { BAD } else { WHITE });
+    painter.text(del.center(), Align2::CENTER_CENTER, "×", regular(14.0 * zoom), if del_resp.hovered() { BAD } else { WHITE });
     let mut remove = None;
     if del_resp.clicked() {
         remove = Some(n.id);
@@ -248,18 +247,16 @@ fn draw_node(
         st.changed = true;
     }
 
-    // Connection buttons (touch targets kept >= 30 px).
-    let btn_h = (36.0 * zoom).max(30.0);
+    // Connection buttons scale with the node like everything else.
+    let btn_h = 36.0 * zoom;
     let btn_w = (nr.width() - 18.0 * zoom) / 2.0;
     let y = nr.max.y - btn_h - 6.0 * zoom;
     if !n.kind.inputs().is_empty() {
         let r = Rect::from_min_size(pos2(nr.min.x + 6.0 * zoom, y), vec2(btn_w, btn_h));
         let resp = ui.interact(r, ui.scope_id().with(("in_btn", n.id)), Sense::click());
         a11y::button(&resp, tr("Input"));
-        painter.rect_filled(r, CornerRadius::same(8), if resp.hovered() { ROW_HOVER } else { ROW_BG });
-        let font = regular((11.0 * zoom).max(10.0));
-        let text = widgets::elide_font(ui, &format!("⬅ {}", tr("Input")), (btn_w - 10.0 * zoom).max(8.0), font.clone());
-        painter.text(r.center(), Align2::CENTER_CENTER, text, font, WHITE);
+        painter.rect_filled(r, CornerRadius::same((8.0 * zoom) as u8), if resp.hovered() { ROW_HOVER } else { ROW_BG });
+        painter.text(r.center(), Align2::CENTER_CENTER, format!("⬅ {}", tr("Input")), regular(11.0 * zoom), WHITE);
         if resp.clicked() {
             st.selected_node = Some(n.id);
             let port = n.kind.inputs().first().map_or("execute", |p| p.name).to_string();
@@ -271,10 +268,8 @@ fn draw_node(
         let r = Rect::from_min_size(pos2(nr.min.x + 6.0 * zoom + btn_w + 6.0 * zoom, y), vec2(btn_w, btn_h));
         let resp = ui.interact(r, ui.scope_id().with(("out_btn", n.id)), Sense::click());
         a11y::button(&resp, tr("Output"));
-        painter.rect_filled(r, CornerRadius::same(8), if resp.hovered() { ROW_HOVER } else { ROW_BG });
-        let font = regular((11.0 * zoom).max(10.0));
-        let text = widgets::elide_font(ui, &format!("{} ➡", tr("Output")), (btn_w - 10.0 * zoom).max(8.0), font.clone());
-        painter.text(r.center(), Align2::CENTER_CENTER, text, font, WHITE);
+        painter.rect_filled(r, CornerRadius::same((8.0 * zoom) as u8), if resp.hovered() { ROW_HOVER } else { ROW_BG });
+        painter.text(r.center(), Align2::CENTER_CENTER, format!("{} ➡", tr("Output")), regular(11.0 * zoom), WHITE);
         if resp.clicked() {
             st.selected_node = Some(n.id);
             let port = n.kind.outputs().first().map_or("out", |p| p.name).to_string();
@@ -299,13 +294,11 @@ fn draw_node_pills(
     let zoom = scene.zoom;
     let mut py = nr.min.y + 28.0 * zoom + 8.0 * zoom;
     for line in prop_preview(&n.props, n.kind) {
-        let font = regular((10.0 * zoom).max(4.0));
-        let text = widgets::elide_font(ui, &line, (nr.width() - 20.0 * zoom).max(8.0), font.clone());
-        painter.text(pos2(nr.min.x + 10.0 * zoom, py), Align2::LEFT_TOP, text, font, GRAY);
+        painter.text(pos2(nr.min.x + 10.0 * zoom, py), Align2::LEFT_TOP, line, regular(10.0 * zoom), GRAY);
         py += 14.0 * zoom;
     }
     py += 2.0 * zoom;
-    let btn_h = (36.0 * zoom).max(30.0);
+    let btn_h = 36.0 * zoom;
     for l in links.iter().filter(|l| l.from_node == n.id || l.to_node == n.id) {
         let (label, link) = if l.from_node == n.id {
             let other = graph.nodes.iter().find(|x| x.id == l.to_node).map_or("node", |x| x.kind.label());
@@ -314,12 +307,11 @@ fn draw_node_pills(
             let other = graph.nodes.iter().find(|x| x.id == l.from_node).map_or("node", |x| x.kind.label());
             (format!("{} ← {}", l.to_port, other), l.clone())
         };
-        let font = regular((9.5 * zoom).max(4.0));
+        let font = regular(9.5 * zoom);
         let g = painter.layout_no_wrap(label.clone(), font.clone(), WHITE);
         let pill = Rect::from_min_size(pos2(nr.min.x + 8.0 * zoom, py), vec2((g.size().x + 28.0 * zoom).min(nr.width() - 16.0 * zoom), 18.0 * zoom));
-        painter.rect_filled(pill, CornerRadius::same(9), ROW_BG);
-        let text = widgets::elide_font(ui, &label, (pill.width() - 22.0 * zoom).max(8.0), font.clone());
-        painter.text(pos2(pill.min.x + 6.0 * zoom, pill.center().y), Align2::LEFT_CENTER, text, font, Color32::from_gray(220));
+        painter.rect_filled(pill, CornerRadius::same((9.0 * zoom) as u8), ROW_BG);
+        painter.text(pos2(pill.min.x + 6.0 * zoom, pill.center().y), Align2::LEFT_CENTER, label, font, Color32::from_gray(220));
         let x_rect = Rect::from_min_size(pos2(pill.max.x - 16.0 * zoom, pill.min.y), vec2(16.0 * zoom, pill.height()));
         let x_resp = ui.interact(
             x_rect,
@@ -327,7 +319,7 @@ fn draw_node_pills(
             Sense::click(),
         );
         a11y::button(&x_resp, tr("Disconnect"));
-        painter.text(x_rect.center(), Align2::CENTER_CENTER, "×", regular((10.0 * zoom).max(4.0)), if x_resp.hovered() { BAD } else { GRAY });
+        painter.text(x_rect.center(), Align2::CENTER_CENTER, "×", regular(10.0 * zoom), if x_resp.hovered() { BAD } else { GRAY });
         if x_resp.clicked() {
             graph.links.retain(|w| {
                 !(w.from_node == link.from_node && w.from_port == link.from_port && w.to_node == link.to_node && w.to_port == link.to_port)

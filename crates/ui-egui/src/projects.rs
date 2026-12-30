@@ -651,17 +651,20 @@ fn draw_card(ui: &Ui, layout: &CardLayout, name: &str, kind: FileKind, hovered: 
     let painter = ui.painter();
     let color = kind_color(kind);
     let card = layout.card;
+    // Every measurement is the base card multiplied by the zoom (`z`) — corners, glow, border,
+    // fonts and gaps — so a card looks identical at any zoom, only smaller or larger. Nothing is
+    // truncated and no minimum breaks the proportions.
     let z = card.height() / CARD_H;
-    let radius = CornerRadius::same((16.0 * z).max(6.0) as u8);
+    let radius = CornerRadius::same((16.0 * z) as u8);
     painter.rect_stroke(
         card.expand(2.0 * z),
-        CornerRadius::same((18.0 * z).max(6.0) as u8),
+        CornerRadius::same((18.0 * z) as u8),
         Stroke::new(3.0 * z, alpha(color, if hovered { 70 } else { 42 })),
         StrokeKind::Outside,
     );
     painter.rect_stroke(
         card.expand(5.0 * z),
-        CornerRadius::same((20.0 * z).max(6.0) as u8),
+        CornerRadius::same((20.0 * z) as u8),
         Stroke::new(2.0 * z, alpha(color, if hovered { 34 } else { 18 })),
         StrokeKind::Outside,
     );
@@ -673,28 +676,11 @@ fn draw_card(ui: &Ui, layout: &CardLayout, name: &str, kind: FileKind, hovered: 
         lucide::paint(painter, play, Lucide::ChevronDown, color);
     }
     // The name and the description, centred between the icon and the edit action.
-    let name_font = semibold((13.0 * z).max(6.0));
-    painter.text(
-        pos2(layout.name.min.x, layout.name.center().y),
-        Align2::LEFT_CENTER,
-        widgets::elide_font(ui, name, layout.name.width(), name_font.clone()),
-        name_font,
-        TEXT,
-    );
-    let sub_font = regular((11.0 * z).max(5.0));
-    painter.text(
-        pos2(layout.subtitle.min.x, layout.subtitle.center().y),
-        Align2::LEFT_CENTER,
-        widgets::elide_font(ui, kind.description(), layout.subtitle.width(), sub_font.clone()),
-        sub_font,
-        TEXT2,
-    );
+    painter.text(pos2(layout.name.min.x, layout.name.center().y), Align2::LEFT_CENTER, name, semibold(13.0 * z), TEXT);
+    painter.text(pos2(layout.subtitle.min.x, layout.subtitle.center().y), Align2::LEFT_CENTER, kind.description(), regular(11.0 * z), TEXT2);
     // The edit action on the right, in the kind's colour, on a faint pill so it reads as a button.
-    // It scales with the card and is cut to fit, so it never spills out of its pill.
-    painter.rect_filled(layout.edit, CornerRadius::same((14.0 * z).max(5.0) as u8), alpha(color, if hovered { 44 } else { 26 }));
-    let edit_font = semibold((12.0 * z).max(6.0));
-    let edit_text = widgets::elide_font(ui, &format!("<> {}", tr("Edit")), (layout.edit.width() - 8.0 * z).max(8.0), edit_font.clone());
-    painter.text(layout.edit.center(), Align2::CENTER_CENTER, edit_text, edit_font, color);
+    painter.rect_filled(layout.edit, CornerRadius::same((14.0 * z) as u8), alpha(color, if hovered { 44 } else { 26 }));
+    painter.text(layout.edit.center(), Align2::CENTER_CENTER, format!("<> {}", tr("Edit")), semibold(12.0 * z), color);
 }
 
 /// The Worldspace's Add overlay: the file name and the four kinds (Main only while the project
