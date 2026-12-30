@@ -150,14 +150,20 @@ impl FigApp {
             }
             self.ui.ui_scale = plan;
         }
-        let dark = match self.session.prefs.theme.as_str() {
-            "dark" => true,
-            // The active visuals were set by us last frame (possibly for a manual theme). Read the
-            // integration's OS theme; winit reports none on Linux and the BSDs, where the platform
-            // services' colour scheme answers instead. Without either, keep the light fallback.
-            "system" => ctx.system_theme().map(|t| t == egui::Theme::Dark).or_else(|| self.services.system_dark()).unwrap_or(false),
-            _ => false,
-        };
+        // The project screens are dark by design whatever the app theme, so the menu and the
+        // overlays drawn over them are dark too, and a file started inside a project takes the
+        // dark page colour. Existing designs keep their own colours; the normal editor keeps the
+        // user's theme.
+        let project_dark = self.ui.projects.open.is_some();
+        let dark = project_dark
+            || match self.session.prefs.theme.as_str() {
+                "dark" => true,
+                // The active visuals were set by us last frame (possibly for a manual theme). Read the
+                // integration's OS theme; winit reports none on Linux and the BSDs, where the platform
+                // services' colour scheme answers instead. Without either, keep the light fallback.
+                "system" => ctx.system_theme().map(|t| t == egui::Theme::Dark).or_else(|| self.services.system_dark()).unwrap_or(false),
+                _ => false,
+            };
         self.ui.dark = dark;
         // New files take the theme's page colour (existing pages keep theirs).
         self.session.set_ui_dark(dark);

@@ -249,6 +249,36 @@ pub fn available(id: &str) -> bool {
     !id.is_empty() && (figcraft_engine::find_command(id).is_some() || UI_COMMANDS.contains(&id))
 }
 
+/// File-menu commands hidden inside a project's UI Workspace: they open, close, save or duplicate
+/// standalone files, reach version history, branches or the server, or rename the document — any of
+/// which would take the user out of the project, which saves itself. Import, Place image, Export
+/// and Color profile stay, as do the editing, view, object and Preferences menus.
+const PROJECT_WS_HIDDEN: &[&str] = &[
+    "file.new",
+    "file.newBoard",
+    "file.newFromTemplate",
+    "window.new",
+    "file.open",
+    "file.openRecent",
+    "file.close",
+    "file.save",
+    "file.saveAs",
+    "file.saveVersion",
+    "file.versionHistory",
+    "branch.create",
+    "collab.join",
+    "collab.publish",
+    "file.duplicate",
+    "file.rename",
+    "file.revert",
+];
+
+/// Whether the editor is showing a project's UI Workspace (a UI file open with its document), where
+/// the main menu drops [`PROJECT_WS_HIDDEN`] and the Home row.
+fn in_project_workspace(app: &FigApp) -> bool {
+    app.ui.projects.open.as_ref().is_some_and(|o| o.screen == crate::projects::Screen::Workspace && o.doc.is_some())
+}
+
 /// Draw one level of the main menu: `prefix` is the menu path ("File", "Edit/Copy as").
 fn menu_level(app: &mut FigApp, ui: &mut Ui, prefix: &str) -> bool {
     let t = Tokens::get(ui.ctx());
@@ -266,6 +296,11 @@ fn menu_level(app: &mut FigApp, ui: &mut Ui, prefix: &str) -> bool {
                     separator(ui);
                     last_sep = true;
                 }
+                continue;
+            }
+            // Inside a project's UI Workspace the file/window/collab commands that would leave the
+            // project are not offered (it saves itself).
+            if in_project_workspace(app) && PROJECT_WS_HIDDEN.contains(&m.id) {
                 continue;
             }
             last_sep = false;
@@ -429,71 +464,67 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
     }
     if app.ui.main_menu {
         let mut close = false;
-        let area = egui::Area::new(main_menu_id())
-            .fixed_pos(pos2(8.0, crate::tabs::HEIGHT + 48.0))
-            .order(egui::Order::Foreground)
-            .constrain(true)
-            .show(ctx, |ui| {
-                menu_frame(ui, &t, At { root: main_menu_id(), path: String::new() }, |ui| {
-                    // Quick actions search row.
+        // The menu opens under the button that toggles it: top-left in the editor (the rail logo /
+        // hamburger), and under the header's hamburger at the top-right inside a project's UI
+        // Workspace.
+        let (align, offset) = if in_project_workspace(app) {
+            (egui::Align2::RIGHT_TOP, egui::Vec2::new(-8.0, crate::projects::HEADER_H + 8.0))
+        } else {
+            (egui::Align2::LEFT_TOP, egui::Vec2::new(8.0, crate::tabs::HEIGHT + 48.0))
+        };
+        let area = egui::Area::new(main_menu_id()).anchor(align, offset).order(egui::Order::Foreground).constrain(true).show(ctx, |ui| {
+            menu_frame(ui, &t, At { root: main_menu_id(), path: String::new() }, |ui| {
+                // Quick actions search row.
+                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+                plain_row_hover(ui, &resp);
+                a11y::menu_item(&resp, tr("Actions…"), crate::shortcuts::shortcut("app.actions").unwrap_or(""), None);
+                ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(5), Color32::from_white_alpha(18));
+                icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 16.0, r.center().y), vec2(14.0, 14.0)), Icon::Search, t.menu_dim);
+                ui.painter().text(pos2(r.min.x + 32.0, r.center().y), Align2::LEFT_CENTER, tr("Actions…"), regular(12.0), t.menu_dim);
+                ui.painter().text(
+                    pos2(r.max.x - 10.0, r.center().y),
+                    Align2::RIGHT_CENTER,
+                    pretty_shortcut(crate::shortcuts::shortcut("app.actions").unwrap_or("")),
+                    regular(12.0),
+                    t.menu_dim,
+                );
+                if resp.clicked() {
+                    // MEDIDO en Android: `set_palette` es de upstream; el foco se pide a mano o el teclado
+                    // blando de la paleta parpadea (`palette_focus_pending`).
+                    set_palette(&mut app.ui, true);
+                    app.ui.palette_focus_pending = true;
+                    close = true;
+                }
+                ui.add_space(6.0);
+                // Home: back to the home screen (and out of a project screen); the mobile top
+                // bar has no Home tab, so this is how a phone gets there. Inside a project's UI
+                // Workspace it is hidden: leaving is the header's back button, and the menu
+                // should not offer a way straight out of the project.
+                if !in_project_workspace(app) {
                     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
                     plain_row_hover(ui, &resp);
-                    a11y::menu_item(&resp, tr("Actions…"), crate::shortcuts::shortcut("app.actions").unwrap_or(""), None);
-                    ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(5), Color32::from_white_alpha(18));
-                    icons::paint(
-                        ui.painter(),
-                        Rect::from_center_size(pos2(r.min.x + 16.0, r.center().y), vec2(14.0, 14.0)),
-                        Icon::Search,
-                        t.menu_dim,
-                    );
-                    ui.painter().text(pos2(r.min.x + 32.0, r.center().y), Align2::LEFT_CENTER, tr("Actions…"), regular(12.0), t.menu_dim);
-                    ui.painter().text(
-                        pos2(r.max.x - 10.0, r.center().y),
-                        Align2::RIGHT_CENTER,
-                        pretty_shortcut(crate::shortcuts::shortcut("app.actions").unwrap_or("")),
-                        regular(12.0),
-                        t.menu_dim,
-                    );
+                    a11y::menu_item(&resp, tr("Home"), "", None);
+                    icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 16.0, r.center().y), vec2(14.0, 14.0)), Icon::Home, t.menu_dim);
+                    ui.painter().text(pos2(r.min.x + 32.0, r.center().y), Align2::LEFT_CENTER, tr("Home"), regular(12.0), t.menu_dim);
                     if resp.clicked() {
-                        // MEDIDO en Android: `set_palette` es de upstream; el foco se pide a mano o el teclado
-                        // blando de la paleta parpadea (`palette_focus_pending`).
-                        set_palette(&mut app.ui, true);
-                        app.ui.palette_focus_pending = true;
+                        crate::projects::go_home(app);
                         close = true;
                     }
                     ui.add_space(6.0);
-                    // Home: back to the home screen (and out of a project screen); the mobile top
-                    // bar has no Home tab, so this is how a phone gets there.
+                }
+                for top in TOP_MENUS {
+                    if submenu_at(
+                        ui,
+                        SubmenuOptions { area: Id::unique(("menu", *top)), key: top, label: tr(top), gap: 12.0, constrain: true, tokens: &t },
+                        |ui| menu_level(app, ui, top).then_some(()),
+                    )
+                    .is_some()
                     {
-                        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
-                        plain_row_hover(ui, &resp);
-                        a11y::menu_item(&resp, tr("Home"), "", None);
-                        icons::paint(
-                            ui.painter(),
-                            Rect::from_center_size(pos2(r.min.x + 16.0, r.center().y), vec2(14.0, 14.0)),
-                            Icon::Home,
-                            t.menu_dim,
-                        );
-                        ui.painter().text(pos2(r.min.x + 32.0, r.center().y), Align2::LEFT_CENTER, tr("Home"), regular(12.0), t.menu_dim);
-                        if resp.clicked() {
-                            crate::projects::go_home(app);
-                            close = true;
-                        }
-                        ui.add_space(6.0);
+                        close = true;
                     }
-                    for top in TOP_MENUS {
-                        if submenu_at(
-                            ui,
-                            SubmenuOptions { area: Id::unique(("menu", *top)), key: top, label: tr(top), gap: 12.0, constrain: true, tokens: &t },
-                            |ui| menu_level(app, ui, top).then_some(()),
-                        )
-                        .is_some()
-                        {
-                            close = true;
-                        }
-                    }
-                });
+                }
             });
+        });
         let opened_at = ctx.data(|d| d.get_temp::<f64>(menu_opened_at_id())).unwrap_or(menu_now);
         let just_opened = menu_now <= opened_at;
         let clicked_outside = !just_opened && (released_outside(ctx, area.response.rect) || ctx.input(|i| i.key_pressed(egui::Key::Escape)));

@@ -20,9 +20,9 @@ use crate::theme::{Tokens, regular};
 /// The strip's side padding, as the desktop strip's 8 pt start.
 const PAD: f32 = 8.0;
 const GAP: f32 = 8.0;
-/// The "@" button: the desktop new-tab button's size.
+/// The menu (hamburger) button: the desktop new-tab button's size.
 const AT: f32 = 32.0;
-/// The "@" mark, as the strip's own icons.
+/// The hamburger mark, as the strip's own icons.
 const BAR_ICON: f32 = 20.0;
 /// Three 32 pt history buttons ([`crate::tabs::history_buttons`]).
 const HISTORY_W: f32 = 96.0;
@@ -39,7 +39,7 @@ pub(crate) fn is_narrow(app: &FigApp, ui: &Ui) -> bool {
 }
 
 /// The mobile top bar inside the tab strip's `rect`:
-/// `[@] [document ▾] [undo] [redo] [trash] [play ▾] [share]`.
+/// `[menu] [document ▾] [undo] [redo] [trash] [play ▾] [share]`.
 pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, t: &Tokens, rect: Rect) {
     let cy = rect.center().y;
     let mut x = rect.min.x + PAD;
@@ -55,7 +55,7 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut Ui, t: &Tokens, rect: Rect) {
     if app.ui.main_menu || mresp.hovered() {
         ui.painter().rect_filled(ar, CornerRadius::same(5), t.hover);
     }
-    icons::paint(ui.painter(), Rect::from_center_size(ar.center(), Vec2::splat(BAR_ICON)), Icon::Logo, t.icon);
+    icons::paint(ui.painter(), Rect::from_center_size(ar.center(), Vec2::splat(BAR_ICON)), Icon::Menu, t.icon);
     if mresp.clicked() {
         app.ui.main_menu = !app.ui.main_menu;
     }

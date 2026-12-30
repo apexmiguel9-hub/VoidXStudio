@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::FigApp;
 use crate::a11y;
+use crate::a11y::Tip;
 use crate::i18n::{tr, trf};
 use crate::icons::{self, Icon};
 use crate::lucide::{self, Lucide};
@@ -39,7 +40,7 @@ const CARD_H: f32 = 88.0;
 const MIN_ZOOM: f32 = 0.45;
 const MAX_ZOOM: f32 = 2.6;
 /// The top bar the project screens draw in place of the tab bar.
-const HEADER_H: f32 = 56.0;
+pub const HEADER_H: f32 = 56.0;
 /// A pending project save waits this long after the last change (seconds).
 const SAVE_DEBOUNCE: f64 = 0.4;
 /// A failed save is retried this long later (seconds).
@@ -496,9 +497,10 @@ pub fn header(app: &mut FigApp, ui: &mut Ui) {
                 _ => go_home(app),
             }
         }
-        // The trio sits at the right for a UI file's Workspace; the name is elided to leave it
-        // room, so back + name + three buttons fit a phone's width in portrait.
-        let hist_x = rect.max.x - 102.0;
+        // The undo/redo/delete trio and the menu (hamburger) sit at the right for a UI file's
+        // Workspace; the name is elided to leave them room, so back + name + four buttons fit a
+        // phone's width in portrait. The trio is 3×32 pt, then an 8 pt gap, then the 32 pt menu.
+        let hist_x = rect.max.x - 142.0;
         ui.painter().text(pos2(rect.min.x + 62.0, rect.center().y - 9.0), Align2::LEFT_CENTER, title, semibold(15.0), TEXT);
         if !sub.is_empty() {
             let sub_right = if ui_workspace { hist_x - 10.0 } else { rect.max.x - 18.0 };
@@ -513,7 +515,24 @@ pub fn header(app: &mut FigApp, ui: &mut Ui) {
         }
         if ui_workspace {
             // Undo / redo / delete dirty the document, so the project's save tick persists them.
-            crate::tabs::history_buttons_colored(app, ui, hist_x, rect, TEXT, TEXT3, Color32::from_white_alpha(14));
+            // The disabled ink is a grey that still reads on the near-black header (TEXT3 all but
+            // vanished there), so active and disabled stay tellable apart.
+            crate::tabs::history_buttons_colored(app, ui, hist_x, rect, TEXT, TEXT2, Color32::from_white_alpha(20));
+            // The main menu (hamburger) after the delete button: it opens the editor's own menu,
+            // the same `ui.main_menu` the mobile top bar toggles, drawn by `menus::popups`.
+            let menu_r = Rect::from_center_size(pos2(rect.max.x - 22.0, rect.center().y), vec2(32.0, 32.0));
+            let mresp = ui.interact(menu_r, ui.scope_id().with("project_menu"), Sense::click()).tip(tr("Main menu"));
+            crate::a11y::menu_button(&mresp, tr("Main menu"), app.ui.main_menu);
+            if app.ui.main_menu || mresp.hovered() {
+                ui.painter().rect_filled(menu_r, CornerRadius::same(5), Color32::from_white_alpha(20));
+            }
+            icons::paint(ui.painter(), Rect::from_center_size(menu_r.center(), vec2(20.0, 20.0)), Icon::Menu, TEXT);
+            if mresp.clicked() {
+                app.ui.main_menu = !app.ui.main_menu;
+            }
+            if app.ui.main_menu {
+                crate::a11y::popup(&mut app.ui.nav, mresp.id, crate::menus::main_menu_id());
+            }
         }
     });
 }
@@ -1459,6 +1478,20 @@ mod tests {
         let open = u.app.ui.projects.open.as_ref().unwrap();
         assert_eq!(open.screen, Screen::Worldspace, "back returns to the Worldspace");
         assert!(!u.app.ui.home, "and stays inside the project, not Home");
+    }
+
+    /// The UI Workspace header carries the main menu (hamburger) after the delete button: tapping
+    /// it opens the editor's own menu — the same `ui.main_menu` the mobile top bar toggles.
+    #[test]
+    fn the_workspace_header_opens_the_main_menu() {
+        let mut u = open_project_ui(Screen::Workspace, FileKind::Ui);
+        u.frame(vec![]);
+        // The hamburger sits at the header's right edge (32 pt wide, 6 pt from the edge).
+        click(&mut u, Pos2::new(1440.0 - 22.0, 28.0));
+        assert!(u.app.ui.main_menu, "the hamburger opens the main menu");
+        // Tapping it again closes it.
+        click(&mut u, Pos2::new(1440.0 - 22.0, 28.0));
+        assert!(!u.app.ui.main_menu, "and again closes it");
     }
 
     /// Bug 4: tapping a card does not open it; only its "Editar" action does.
