@@ -212,6 +212,31 @@ impl Project {
         self.files.len() != before
     }
 
+    /// Put a removed file back as it was — its nodes and design with it — so a delete can be
+    /// undone. An id or name taken in the meantime gets the file a fresh one, so the project
+    /// stays consistent.
+    pub fn restore_file(&mut self, file: ProjectFile) {
+        let mut file = file;
+        let taken_id = self.files.iter().any(|f| f.id == file.id);
+        let taken_name = self.files.iter().any(|f| f.name.eq_ignore_ascii_case(&file.name));
+        if taken_id || taken_name {
+            let next = self.files.iter().filter_map(|f| f.id.strip_prefix('f')).filter_map(|s| s.parse::<u32>().ok()).max().unwrap_or(0) + 1;
+            if taken_id {
+                file.id = format!("f{next}");
+            }
+            if taken_name {
+                let mut unique = file.name.clone();
+                let mut n = 2u32;
+                while self.files.iter().any(|f| f.name.eq_ignore_ascii_case(&unique)) {
+                    unique = format!("{}_{n}", file.name);
+                    n += 1;
+                }
+                file.name = unique;
+            }
+        }
+        self.files.push(file);
+    }
+
     /// Replace a UI file's `.figcraft` bytes.
     pub fn set_visual(&mut self, id: &str, bytes: Vec<u8>) -> bool {
         match self.file_mut(id) {

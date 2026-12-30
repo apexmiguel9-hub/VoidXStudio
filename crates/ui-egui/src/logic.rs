@@ -1739,11 +1739,14 @@ mod audit_tests {
     #[test]
     fn graph_serde_roundtrip_preserves_links_and_props() {
         let mut g = LogicGraph::default();
-        let mut p = NodeProps::default();
-        p.event_name = "evt".into();
-        p.timeout_ms = 1234;
         g.nodes.push(LogicNode { id: 1, kind: NodeKind::OnReady, x: 1.0, y: 2.0, props: NodeProps::default() });
-        g.nodes.push(LogicNode { id: 2, kind: NodeKind::WaitForEvent, x: 3.0, y: 4.0, props: p });
+        g.nodes.push(LogicNode {
+            id: 2,
+            kind: NodeKind::WaitForEvent,
+            x: 3.0,
+            y: 4.0,
+            props: NodeProps { event_name: "evt".into(), timeout_ms: 1234, ..Default::default() },
+        });
         g.connect(1, "on_start", 2, "execute").unwrap();
         let j = serde_json::to_string(&g).unwrap();
         let g2: LogicGraph = serde_json::from_str(&j).unwrap();

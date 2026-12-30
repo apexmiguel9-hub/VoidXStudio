@@ -11,6 +11,7 @@ use egui::{Align2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind,
 
 use crate::a11y;
 use crate::i18n::{tr, trf};
+use crate::icons::{self, Icon};
 use crate::logic::{LogicGraph, LogicNode, NodeKind, NodeLink, NodeProps};
 use crate::project::FileKind;
 use crate::projects::kind_color;
@@ -45,6 +46,18 @@ pub struct NodeEditorState {
     pub connect_panel: Option<ConnectPanel>,
     /// The graph changed since the last save; the project writes it back and flags itself saved.
     pub changed: bool,
+    /// The nodes taken out of the graph, newest last: "Undo" brings one back with its links.
+    undo: Vec<DeletedNode>,
+}
+
+/// How many deleted nodes the undo stack keeps.
+const UNDO_CAP: usize = 50;
+
+/// A node taken out of the graph, kept so "Undo" can bring it (and its links) back.
+#[derive(Clone, Debug)]
+struct DeletedNode {
+    node: LogicNode,
+    links: Vec<NodeLink>,
 }
 
 #[derive(Clone, Debug)]
@@ -100,8 +113,12 @@ pub fn show(ui: &mut Ui, kind: FileKind, graph: &mut LogicGraph, st: &mut NodeEd
         st.dragging_node = None;
     }
     if let Some(id) = remove_node {
-        graph.nodes.retain(|n| n.id != id);
-        graph.links.retain(|w| w.from_node != id && w.to_node != id);
+        if let Some(lost) = take_node(graph, id) {
+            st.undo.push(lost);
+            if st.undo.len() > UNDO_CAP {
+                st.undo.remove(0);
+            }
+        }
         if st.selected_node == Some(id) {
             st.selected_node = None;
         }
@@ -123,8 +140,21 @@ pub fn show(ui: &mut Ui, kind: FileKind, graph: &mut LogicGraph, st: &mut NodeEd
     }
 
     draw_fab(ui, &painter, &scene, st);
+    if !modal_open && !st.undo.is_empty() {
+        draw_undo(ui, &painter, &scene, graph, st);
+    }
     // The cables' energy pulses animate: keep the frames coming.
     ui.ctx().request_repaint();
+}
+
+/// Take the node `id` and its links out of `graph`, returning what "Undo" needs to bring them
+/// back. `None` when the graph has no such node.
+fn take_node(graph: &mut LogicGraph, id: u64) -> Option<DeletedNode> {
+    let node = graph.nodes.iter().find(|n| n.id == id)?.clone();
+    let links = graph.links.iter().filter(|w| w.from_node == id || w.to_node == id).cloned().collect();
+    graph.nodes.retain(|n| n.id != id);
+    graph.links.retain(|w| w.from_node != id && w.to_node != id);
+    Some(DeletedNode { node, links })
 }
 
 /// Pan and zoom from touch, drag, scroll and pinch; returns the new pan (and stores pan/zoom).
@@ -496,6 +526,23 @@ fn draw_fab(ui: &mut Ui, painter: &egui::Painter, scene: &Scene, st: &mut NodeEd
         if st.add_open && st.add_selected.is_none() {
             st.add_selected = NodeKind::allowed_for(scene.kind).first().copied();
         }
+    }
+}
+
+/// The undo button above the add FAB: brings the last deleted node (and its links) back. It only
+/// shows while there is something to bring back and no modal is up.
+fn draw_undo(ui: &mut Ui, painter: &egui::Painter, scene: &Scene, graph: &mut LogicGraph, st: &mut NodeEditorState) {
+    let r = Rect::from_min_size(pos2(scene.rect.max.x - 76.0, scene.rect.max.y - 148.0), vec2(48.0, 48.0));
+    let resp = ui.interact(r, ui.scope_id().with("undo_node"), Sense::click());
+    a11y::button(&resp, tr("Undo"));
+    painter.circle_filled(r.center(), 24.0, if resp.hovered() { with_alpha(scene.accent, 200) } else { MODAL_BG });
+    icons::paint(painter, Rect::from_center_size(r.center(), vec2(22.0, 22.0)), Icon::Undo, WHITE);
+    if resp.clicked()
+        && let Some(lost) = st.undo.pop()
+    {
+        graph.nodes.push(lost.node);
+        graph.links.extend(lost.links);
+        st.changed = true;
     }
 }
 
@@ -893,5 +940,33 @@ fn draw_grid(painter: &egui::Painter, rect: Rect, pan: egui::Vec2, zoom: f32) {
     while y < rect.max.y {
         painter.line_segment([pos2(rect.min.x, y), pos2(rect.max.x, y)], Stroke::new(1.0, grid_col));
         y += step;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Taking a node out keeps its links for the undo; putting them back restores both.
+    #[test]
+    fn take_node_keeps_what_undo_needs() {
+        let mut graph = LogicGraph::default();
+        graph.nodes.push(LogicNode { id: 1, kind: NodeKind::OnReady, x: 1.0, y: 2.0, props: Default::default() });
+        graph.nodes.push(LogicNode { id: 2, kind: NodeKind::WaitForEvent, x: 3.0, y: 4.0, props: Default::default() });
+        graph.links.push(NodeLink { from_node: 1, from_port: "on_start".into(), to_node: 2, to_port: "execute".into() });
+        graph.links.push(NodeLink { from_node: 2, from_port: "completed".into(), to_node: 1, to_port: "again".into() });
+
+        let lost = take_node(&mut graph, 1).expect("the node is there");
+        assert_eq!(graph.nodes.len(), 1, "only the taken node went");
+        assert!(graph.links.is_empty(), "both of its links went with it");
+        assert_eq!(lost.node.id, 1);
+        assert_eq!(lost.links.len(), 2);
+
+        // Undo brings the node and its links back.
+        graph.nodes.push(lost.node);
+        graph.links.extend(lost.links);
+        assert_eq!(graph.nodes.len(), 2);
+        assert_eq!(graph.links.len(), 2);
+        assert!(take_node(&mut graph, 99).is_none(), "an unknown node is nothing to undo");
     }
 }

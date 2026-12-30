@@ -44,6 +44,12 @@ const HEADER_H: f32 = 56.0;
 const SAVE_DEBOUNCE: f64 = 0.4;
 /// A failed save is retried this long later (seconds).
 const SAVE_RETRY: f64 = 3.0;
+/// How long a finger must rest on a card (seconds) for the long press to delete it, and how far
+/// (points) it may drift in that time — the same drift the editor canvas allows a long press.
+const CARD_LONG_PRESS_SECS: f64 = 0.55;
+const CARD_LONG_PRESS_PX: f32 = 12.0;
+/// The red a destructive answer wears (the delete confirmation's "Yes").
+const BAD: Color32 = Color32::from_rgb(0xef, 0x44, 0x44);
 
 /// The kind's colour on the cards and overlays.
 pub fn kind_color(kind: FileKind) -> Color32 {
@@ -130,6 +136,14 @@ pub struct Projects {
     pub add_open: bool,
     /// The name being typed for the new file.
     pub add_name: String,
+    /// The card under a finger held still — its id, when the press began and where: holding a
+    /// card a moment deletes it (the long press that stands for delete here).
+    card_press: Option<(String, f64, egui::Pos2)>,
+    /// The file whose delete awaits the Yes/No answer, because it has a design or nodes.
+    confirm_delete: Option<String>,
+    /// The last file taken out of the project, kept so "Undo" can bring it (and its nodes or
+    /// design) back.
+    pending_undo: Option<project::ProjectFile>,
     /// The window had the keyboard when the last frame ran: losing it saves at once.
     was_focused: bool,
     /// When (monotonic seconds) a pending project save is due (`None`: nothing pending).
@@ -219,6 +233,9 @@ pub fn open_project(app: &mut FigApp, path: &Path) -> bool {
             p.overlay_open = false;
             p.add_open = false;
             p.add_name.clear();
+            p.card_press = None;
+            p.confirm_delete = None;
+            p.pending_undo = None;
             p.save_at = None;
             app.ui.home = false;
             true
@@ -244,6 +261,9 @@ pub fn go_home(app: &mut FigApp) {
     app.ui.projects.open = None;
     app.ui.projects.overlay_open = false;
     app.ui.projects.add_open = false;
+    app.ui.projects.card_press = None;
+    app.ui.projects.confirm_delete = None;
+    app.ui.projects.pending_undo = None;
     app.ui.home = true;
 }
 
@@ -557,10 +577,44 @@ pub fn worldspace(app: &mut FigApp, ui: &mut Ui) {
         let mut enter = None;
         // A card only drags with one finger; two fingers pan and zoom the canvas instead.
         let single = ui.input(|i| i.multi_touch().is_none());
+        // The long press that deletes a card: a finger held still on it for a moment. Drift or
+        // release cancels it, and it stands down while a modal is up or two fingers are down.
+        let now = ui.input(|i| i.time);
+        let pressing = ui.input(|i| i.pointer.button_down(egui::PointerButton::Primary));
+        let press_origin = ui.input(|i| i.pointer.press_origin());
+        let pointer_now = ui.input(|i| i.pointer.hover_pos());
+        let mut long_press: Option<String> = None;
+        let modal_up = app.ui.projects.confirm_delete.is_some() || app.ui.projects.add_open;
+        if !single || modal_up {
+            app.ui.projects.card_press = None;
+        } else if let Some((pid, t0, origin)) = app.ui.projects.card_press.clone() {
+            let drift = pointer_now.map_or(f32::MAX, |p| p.distance(origin));
+            if !pressing || drift > CARD_LONG_PRESS_PX {
+                app.ui.projects.card_press = None;
+            } else if now - t0 >= CARD_LONG_PRESS_SECS {
+                long_press = Some(pid);
+                app.ui.projects.card_press = None;
+            }
+        }
         for (id, name, kind) in &ids {
             let (wx, wy) = app.ui.projects.open.as_ref().and_then(|o| o.project.file(id)).map_or((0.0, 0.0), |f| (f.x, f.y));
             let center = rect.center().to_vec2() + pan + vec2(wx, wy) * zoom;
             let layout = card_layout(Rect::from_center_size(center.to_pos2(), vec2(card_w, card_h)), *kind);
+            // Arm the long press when the press began on this card — and not on its Edit or play
+            // button, so reaching for those never deletes the file. Two fingers (panning) and an
+            // open modal never arm it.
+            if single
+                && !modal_up
+                && long_press.is_none()
+                && pressing
+                && app.ui.projects.card_press.is_none()
+                && let Some(p0) = press_origin
+                && layout.card.contains(p0)
+                && !layout.edit.contains(p0)
+                && layout.play.is_none_or(|r| !r.contains(p0))
+            {
+                app.ui.projects.card_press = Some((id.clone(), now, p0));
+            }
             // The body moves the card when dragged; a tap on it does nothing.
             let body = ui.interact(layout.card, ui.scope_id().with(("card", id)), Sense::click_and_drag());
             if single && body.dragged() {
@@ -591,6 +645,9 @@ pub fn worldspace(app: &mut FigApp, ui: &mut Ui) {
         if saved && let Err(e) = save_now(app) {
             app.show_error(save_error(&e));
         }
+        if let Some(id) = long_press {
+            request_delete(app, &id);
+        }
         if let Some(id) = enter {
             enter_workspace(app, &id);
         }
@@ -606,9 +663,14 @@ pub fn worldspace(app: &mut FigApp, ui: &mut Ui) {
             app.ui.projects.add_open = !app.ui.projects.add_open;
             app.ui.projects.add_name.clear();
         }
+        // The pill that brings back the last deleted file, at the bottom centre.
+        draw_undo_pill(app, ui, rect);
     });
     if app.ui.projects.add_open {
         add_overlay(app, ui.ctx());
+    }
+    if app.ui.projects.confirm_delete.is_some() {
+        confirm_delete_modal(app, ui.ctx());
     }
 }
 
@@ -761,6 +823,10 @@ fn add_file(app: &mut FigApp, kind: FileKind) {
         Some(Ok(_)) => {
             app.ui.projects.add_open = false;
             app.ui.projects.add_name.clear();
+            if kind.unique() {
+                // A fresh file of a unique kind replaces the deleted one, so its undo is stale.
+                app.ui.projects.pending_undo = None;
+            }
             if let Err(e) = save_now(app) {
                 app.show_error(save_error(&e));
             }
@@ -777,6 +843,145 @@ fn spawn_pos(app: &FigApp) -> (f32, f32) {
     let col = (n % 3.0) - 1.0;
     let row = (n / 3.0).floor();
     (col * (CARD_W + 34.0), row * (CARD_H + 30.0) - 44.0)
+}
+
+/// Ask to delete `id`: a file with a design or nodes asks Yes/No first; an empty one goes at once.
+fn request_delete(app: &mut FigApp, id: &str) {
+    let has_content = app.ui.projects.open.as_ref().and_then(|o| o.project.file(id)).is_some_and(file_has_content);
+    if has_content {
+        app.ui.projects.confirm_delete = Some(id.to_string());
+    } else {
+        delete_file_now(app, id);
+    }
+}
+
+/// Whether `f` holds something worth confirming before it goes: nodes or a design.
+fn file_has_content(f: &project::ProjectFile) -> bool {
+    f.logic.as_ref().is_some_and(|g| !g.nodes.is_empty()) || f.visual.as_ref().is_some_and(|v| !v.is_empty())
+}
+
+/// Take `id` out of the project, keep it for the undo pill and save at once.
+fn delete_file_now(app: &mut FigApp, id: &str) {
+    let removed = app.ui.projects.open.as_mut().and_then(|o| {
+        let file = o.project.file(id).cloned()?;
+        o.project.remove_file(id).then_some(file)
+    });
+    let Some(file) = removed else {
+        app.ui.projects.confirm_delete = None;
+        return;
+    };
+    app.ui.projects.pending_undo = Some(file);
+    app.ui.projects.confirm_delete = None;
+    app.toast(tr("File deleted"));
+    if let Err(e) = save_now(app) {
+        app.show_error(save_error(&e));
+    }
+}
+
+/// Bring back the last deleted file — its nodes and design with it — and save.
+fn undo_delete(app: &mut FigApp) {
+    if app.ui.projects.open.is_none() {
+        app.ui.projects.pending_undo = None;
+        return;
+    }
+    let Some(file) = app.ui.projects.pending_undo.take() else {
+        return;
+    };
+    if let Some(o) = app.ui.projects.open.as_mut() {
+        o.project.restore_file(file);
+    }
+    app.toast(tr("File restored"));
+    if let Err(e) = save_now(app) {
+        app.show_error(save_error(&e));
+    }
+}
+
+/// The pill that brings back the last deleted file (its nodes and design with it), at the bottom
+/// centre of the Worldspace. It goes away once the file is back or another delete replaces it.
+fn draw_undo_pill(app: &mut FigApp, ui: &mut Ui, rect: Rect) {
+    if app.ui.projects.pending_undo.is_none() {
+        return;
+    }
+    let text = tr("Undo");
+    let font = semibold(13.0);
+    let tw = ui.painter().layout_no_wrap(text.to_string(), font.clone(), TEXT).size().x;
+    let w = tw + 62.0; // the icon, the gap and the padding
+    let pill = Rect::from_center_size(pos2(rect.center().x, rect.max.y - 34.0), vec2(w, 40.0));
+    let resp = ui.interact(pill, ui.scope_id().with("undo_delete"), Sense::click());
+    a11y::button(&resp, text);
+    ui.painter().rect_filled(pill, CornerRadius::same(20), PANEL);
+    ui.painter().rect_stroke(pill, CornerRadius::same(20), Stroke::new(1.0, BORDER), StrokeKind::Inside);
+    let left = pill.min.x + 16.0;
+    icons::paint(ui.painter(), Rect::from_min_size(pos2(left, pill.center().y - 9.0), vec2(18.0, 18.0)), Icon::Undo, TEXT);
+    ui.painter().text(pos2(left + 26.0, pill.center().y), Align2::LEFT_CENTER, text, font, TEXT);
+    if resp.clicked() {
+        undo_delete(app);
+    }
+}
+
+/// The Yes/No that guards deleting a file with a design or nodes. "Yes" deletes it (the undo pill
+/// can bring it back); "No", the close button or the backdrop leaves it be.
+fn confirm_delete_modal(app: &mut FigApp, ctx: &egui::Context) {
+    let Some(id) = app.ui.projects.confirm_delete.clone() else {
+        return;
+    };
+    let Some(name) = app.ui.projects.open.as_ref().and_then(|o| o.project.file(&id)).map(|f| f.name.clone()) else {
+        // The file is gone already: nothing left to confirm.
+        app.ui.projects.confirm_delete = None;
+        return;
+    };
+    let modal = egui::Modal::new(Id::unique("projects_confirm_delete"))
+        .frame(egui::Frame::NONE.fill(PANEL).corner_radius(16).inner_margin(20).stroke(Stroke::new(1.0, BORDER)))
+        .backdrop_color(Color32::from_black_alpha(170));
+    let mut answer: Option<bool> = None;
+    let resp = modal.show(ctx, |ui| {
+        ui.set_width((ctx.content_rect().width() - 48.0).min(380.0));
+        let head = ui.available_rect_before_wrap();
+        let head = Rect::from_min_size(head.min, vec2(head.width(), 30.0));
+        ui.painter().text(head.min + vec2(0.0, 15.0), Align2::LEFT_CENTER, tr("Delete file"), semibold(16.0), TEXT);
+        let close_r = Rect::from_min_size(pos2(head.max.x - 28.0, head.min.y), vec2(28.0, 28.0));
+        if widgets::icon_button_at(ui, ui.scope_id().with("confirm_close"), close_r, Icon::Close, tr("Close")) {
+            answer = Some(false);
+        }
+        ui.advance_cursor_after_rect(head);
+        ui.add_space(6.0);
+        let line = ui.available_rect_before_wrap();
+        let line = Rect::from_min_size(line.min, vec2(line.width(), 24.0));
+        ui.painter().text(line.min + vec2(0.0, 12.0), Align2::LEFT_CENTER, trf("Delete “{name}”?", &[("name", &name)]), semibold(14.0), TEXT);
+        ui.advance_cursor_after_rect(line);
+        // The reason may run to two lines on a narrow phone, so it wraps as a label.
+        ui.add(egui::Label::new(egui::RichText::new(tr("Its design or nodes will be deleted too.")).font(regular(12.0)).color(TEXT2)).wrap());
+        ui.add_space(14.0);
+        let row = ui.available_rect_before_wrap();
+        let row = Rect::from_min_size(row.min, vec2(row.width(), 44.0));
+        let bw = 110.0f32.min((row.width() - 12.0) / 2.0);
+        let yes = Rect::from_min_size(pos2(row.max.x - bw, row.min.y), vec2(bw, 44.0));
+        let no = Rect::from_min_size(pos2(yes.min.x - 12.0 - bw, row.min.y), vec2(bw, 44.0));
+        let no_resp = ui.interact(no, ui.scope_id().with("confirm_no"), Sense::click());
+        a11y::button(&no_resp, tr("No"));
+        ui.painter().rect_filled(no, CornerRadius::same(10), Color32::from_white_alpha(if no_resp.hovered() { 26 } else { 14 }));
+        ui.painter().rect_stroke(no, CornerRadius::same(10), Stroke::new(1.0, BORDER), StrokeKind::Inside);
+        ui.painter().text(no.center(), Align2::CENTER_CENTER, tr("No"), semibold(14.0), TEXT);
+        if no_resp.clicked() {
+            answer = Some(false);
+        }
+        let yes_resp = ui.interact(yes, ui.scope_id().with("confirm_yes"), Sense::click());
+        a11y::button(&yes_resp, tr("Yes"));
+        ui.painter().rect_filled(yes, CornerRadius::same(10), if yes_resp.hovered() { BAD } else { alpha(BAD, 220) });
+        ui.painter().text(yes.center(), Align2::CENTER_CENTER, tr("Yes"), semibold(14.0), Color32::WHITE);
+        if yes_resp.clicked() {
+            answer = Some(true);
+        }
+        ui.advance_cursor_after_rect(row);
+    });
+    if resp.should_close() {
+        answer = answer.or(Some(false));
+    }
+    if answer == Some(true) {
+        delete_file_now(app, &id);
+    } else {
+        app.ui.projects.confirm_delete = None;
+    }
 }
 
 /// The Home overlay: the saved projects (newest first, with their thumbnails) and a name field
@@ -1280,5 +1485,127 @@ mod tests {
         drag(&mut u, Pos2::new(720.0, 478.0), Pos2::new(840.0, 478.0));
         let after = u.app.ui.projects.open.as_ref().unwrap().project.files[0].x;
         assert!(after > before + 50.0, "dragging the card moves it right (from {before} to {after})");
+    }
+
+    /// The long press on a card: an empty file goes at once, kept for the undo pill.
+    #[test]
+    fn a_long_press_on_an_empty_card_deletes_it() {
+        let mut u = open_project_ui(Screen::Worldspace, FileKind::Ui);
+        u.frame(vec![]);
+        let card = Pos2::new(720.0, 478.0);
+        u.button(card, true);
+        // Held still past the long-press deadline (0.55 s is 33 frames at 60 fps).
+        for _ in 0..40 {
+            u.frame(vec![Event::PointerMoved(card)]);
+        }
+        u.button(card, false);
+        u.frame(vec![]);
+        let open = u.app.ui.projects.open.as_ref().unwrap();
+        assert!(open.project.files.is_empty(), "the long press deleted the empty card");
+        assert!(u.app.ui.projects.pending_undo.is_some(), "the deleted file waits for the undo pill");
+    }
+
+    /// A card with nodes asks Yes/No before it goes; "Yes" deletes it and the undo pill brings it
+    /// (nodes and all) back.
+    #[test]
+    fn a_long_press_on_a_full_card_asks_then_yes_deletes_and_undo_restores() {
+        let mut u = open_project_ui(Screen::Worldspace, FileKind::Main);
+        let id = u.app.ui.projects.open.as_ref().unwrap().project.files[0].id.clone();
+        // The Main file gets a node: it has content, so a delete must ask.
+        let graph = crate::logic::LogicGraph {
+            nodes: vec![crate::logic::LogicNode { id: 1, kind: crate::logic::NodeKind::OnReady, x: 0.0, y: 0.0, props: Default::default() }],
+            links: vec![],
+        };
+        u.app.ui.projects.open.as_mut().unwrap().project.set_logic(&id, graph);
+        u.frame(vec![]);
+        let card = Pos2::new(720.0, 478.0);
+        u.button(card, true);
+        for _ in 0..40 {
+            u.frame(vec![Event::PointerMoved(card)]);
+        }
+        u.button(card, false);
+        u.frame(vec![]);
+        assert_eq!(u.app.ui.projects.open.as_ref().unwrap().project.files.len(), 1, "the file waits for the answer");
+        assert!(u.app.ui.projects.confirm_delete.is_some(), "the confirmation is up");
+        // "Yes" deletes it.
+        let yes = texts(&shapes(&mut u)).into_iter().find(|(t, _, _)| t == "Yes").map(|(_, p, size)| p + size / 2.0);
+        click(&mut u, yes.expect("the Yes button"));
+        assert!(u.app.ui.projects.open.as_ref().unwrap().project.files.is_empty(), "Yes deleted the file");
+        assert!(u.app.ui.projects.pending_undo.is_some());
+        // The undo pill brings it (and its node) back.
+        let undo = texts(&shapes(&mut u)).into_iter().find(|(t, _, _)| t == "Undo").map(|(_, p, size)| p + size / 2.0);
+        click(&mut u, undo.expect("the Undo pill"));
+        let open = u.app.ui.projects.open.as_ref().unwrap();
+        assert_eq!(open.project.files.len(), 1, "undo restored the file");
+        assert!(open.project.files[0].logic.as_ref().is_some_and(|g| !g.nodes.is_empty()), "its nodes came back too");
+        assert!(u.app.ui.projects.pending_undo.is_none(), "the pill is spent");
+    }
+
+    #[test]
+    fn removing_a_file_and_restoring_it_brings_it_back() {
+        let mut project = new_project("P");
+        project.add_file(FileKind::Main, "main", 0.0, 0.0).unwrap();
+        let ui = project.add_file(FileKind::Ui, "home", 10.0, 20.0).unwrap();
+        project.set_visual(&ui, b"bytes".to_vec());
+        let file = project.file(&ui).unwrap().clone();
+        assert!(project.remove_file(&ui));
+        assert!(project.file(&ui).is_none());
+        project.restore_file(file);
+        let back = project.file(&ui).unwrap();
+        assert_eq!(back.name, "home");
+        assert_eq!(back.visual.as_deref(), Some(&b"bytes"[..]));
+        assert!((back.x - 10.0).abs() < 0.001 && (back.y - 20.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn restore_avoids_an_id_and_name_taken_in_the_meantime() {
+        let mut project = new_project("P");
+        project.add_file(FileKind::Main, "main", 0.0, 0.0).unwrap();
+        let ui = project.add_file(FileKind::Ui, "home", 0.0, 0.0).unwrap();
+        let removed = project.file(&ui).unwrap().clone();
+        project.remove_file(&ui);
+        // A fresh file reuses the freed id and name.
+        let fresh = project.add_file(FileKind::Ui, "home", 0.0, 0.0).unwrap();
+        assert_eq!(fresh, ui);
+        // Restoring the removed file must not collide with it.
+        project.restore_file(removed);
+        assert_eq!(project.files.len(), 3);
+        let mut ids: Vec<&str> = project.files.iter().map(|f| f.id.as_str()).collect();
+        ids.sort_unstable();
+        let before = ids.len();
+        ids.dedup();
+        assert_eq!(ids.len(), before, "no id repeated");
+        assert!(project.files.iter().any(|f| f.id != ui && f.name != "home"), "the restored file was renamed");
+    }
+
+    #[test]
+    fn main_can_be_removed_and_added_again() {
+        let mut project = new_project("P");
+        let main = project.add_file(FileKind::Main, "main", 0.0, 0.0).unwrap();
+        assert!(!project.can_add(FileKind::Main));
+        assert!(project.remove_file(&main));
+        assert!(project.can_add(FileKind::Main));
+        assert!(project.add_file(FileKind::Main, "another main", 0.0, 0.0).is_ok());
+    }
+
+    #[test]
+    fn a_file_with_nodes_or_design_has_content() {
+        let mut project = new_project("P");
+        let main = project.add_file(FileKind::Main, "m", 0.0, 0.0).unwrap();
+        let ui = project.add_file(FileKind::Ui, "u", 0.0, 0.0).unwrap();
+        assert!(!file_has_content(project.file(&main).unwrap()));
+        assert!(!file_has_content(project.file(&ui).unwrap()));
+        project.set_logic(
+            &main,
+            crate::logic::LogicGraph {
+                nodes: vec![crate::logic::LogicNode { id: 1, kind: crate::logic::NodeKind::OnReady, x: 0.0, y: 0.0, props: Default::default() }],
+                links: vec![],
+            },
+        );
+        assert!(file_has_content(project.file(&main).unwrap()), "nodes are content");
+        project.set_visual(&ui, vec![]); // an empty design is still nothing
+        assert!(!file_has_content(project.file(&ui).unwrap()));
+        project.set_visual(&ui, b"x".to_vec());
+        assert!(file_has_content(project.file(&ui).unwrap()), "a design is content");
     }
 }
