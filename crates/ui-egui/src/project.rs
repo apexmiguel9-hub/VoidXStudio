@@ -260,14 +260,14 @@ impl Project {
     }
 }
 
-/// Sanitize a file name for display and identifiers: letters, digits, `_` and `-`, spaces turned
-/// into `_`; never empty.
+/// Sanitize a file name for display and identifiers: letters, digits, `_` and `-` are kept, and
+/// every other character (spaces and punctuation alike) becomes a `_`; never empty.
 pub fn sanitize_name(name: &str) -> String {
     let mut out = String::new();
     for c in name.trim().chars() {
         if c.is_alphanumeric() || c == '_' || c == '-' {
             out.push(c);
-        } else if c.is_whitespace() {
+        } else {
             out.push('_');
         }
     }
