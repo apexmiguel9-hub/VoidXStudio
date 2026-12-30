@@ -977,9 +977,11 @@ fn confirm_delete_modal(app: &mut FigApp, ctx: &egui::Context) {
     if resp.should_close() {
         answer = answer.or(Some(false));
     }
+    // Stay open while there is no answer yet; only a "No", a close or a backdrop/Esc dismissal
+    // takes it down. (Clearing on every unanswered frame used to shut it the moment it opened.)
     if answer == Some(true) {
         delete_file_now(app, &id);
-    } else {
+    } else if answer == Some(false) || resp.should_close() {
         app.ui.projects.confirm_delete = None;
     }
 }
