@@ -710,7 +710,10 @@ fn card_layout(card: Rect, kind: FileKind) -> CardLayout {
     let edit = Rect::from_min_size(pos2(card.max.x - edit_w - 12.0 * z, card.center().y - 14.0 * z), vec2(edit_w, 28.0 * z));
     let play =
         (kind == FileKind::Main).then_some(Rect::from_min_size(pos2(icon.max.x + 5.0 * z, icon.center().y - 9.0 * z), vec2(18.0 * z, 18.0 * z)));
-    let text_x = icon.max.x + 12.0 * z;
+    // Main's chevron sits between the icon and the name; the name starts after it so the chevron is
+    // clean and centred in its own spot instead of hiding behind the text. Other kinds keep the
+    // name tight against the icon.
+    let text_x = play.map_or(icon.max.x + 12.0 * z, |p| p.max.x + 6.0 * z);
     let text_w = (edit.min.x - 8.0 * z - text_x).max(20.0);
     let name = Rect::from_min_size(pos2(text_x, card.center().y - 18.0 * z), vec2(text_w, 18.0 * z));
     let subtitle = Rect::from_min_size(pos2(text_x, card.center().y + 1.0 * z), vec2(text_w, 17.0 * z));
