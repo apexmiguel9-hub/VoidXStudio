@@ -183,8 +183,6 @@ mod make_slot_naming_tests;
 #[cfg(test)]
 mod measure_nudge_tests;
 #[cfg(test)]
-mod menu_aim_tests;
-#[cfg(test)]
 mod menu_contrast_tests;
 #[cfg(test)]
 mod menu_input_tests;

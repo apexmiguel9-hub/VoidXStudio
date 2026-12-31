@@ -9,7 +9,7 @@ use crate::FigApp;
 use crate::a11y;
 use crate::i18n::{self, tr, tr_noop, trf, trn};
 use crate::icons::{self, Icon};
-use crate::theme::{Tokens, regular};
+use crate::theme::{Tokens, regular, semibold};
 use crate::toolbar::pretty_shortcut;
 
 mod clipboard;
@@ -25,9 +25,7 @@ pub(crate) use palette::{ActionRow, command_sections, palette_sections, recent_r
 pub use palette::{PaletteTab, set_palette, toggle_palette};
 pub use select_layer::open_select_layer;
 use select_layer::{SELECT_LAYER, select_layer_ask_id, select_layer_menu};
-#[cfg(test)]
-pub(crate) use tree::{AIM_REST, HOVER_DELAY, heading_for, in_triangle};
-use tree::{At, SubmenuOptions, menu_frame, plain_row_hover, set_open, submenu_at};
+use tree::{At, indented_item, menu_frame, plain_row_hover, set_open};
 pub(crate) use tree::{forget_tree, item, separator, submenu};
 
 /// Commands the UI layer implements itself (dialogs and platform actions).
@@ -279,18 +277,92 @@ fn in_project_workspace(app: &FigApp) -> bool {
     app.ui.projects.open.as_ref().is_some_and(|o| o.screen == crate::projects::Screen::Workspace && o.doc.is_some())
 }
 
-/// Draw one level of the main menu: `prefix` is the menu path ("File", "Edit/Copy as").
-fn menu_level(app: &mut FigApp, ui: &mut Ui, prefix: &str) -> bool {
-    let t = Tokens::get(ui.ctx());
+/// The main menu overlay's remembers: which section is selected and which sub-levels are expanded
+/// (egui data, for the open episode; dropped when the menu closes).
+fn main_menu_section_key() -> Id {
+    Id::unique("main_menu_section")
+}
+fn main_menu_expanded_key() -> Id {
+    Id::unique("main_menu_expanded")
+}
+
+fn is_expanded(ui: &Ui, full: &str) -> bool {
+    ui.data(|d| d.get_temp::<Vec<String>>(main_menu_expanded_key())).is_some_and(|v| v.iter().any(|x| x == full))
+}
+
+fn toggle_expanded(ui: &Ui, full: &str) {
+    ui.data_mut(|d| {
+        let mut v = d.get_temp::<Vec<String>>(main_menu_expanded_key()).unwrap_or_default();
+        match v.iter().position(|x| x == full) {
+            Some(at) => {
+                v.remove(at);
+            }
+            None => v.push(full.to_string()),
+        }
+        d.insert_temp(main_menu_expanded_key(), v);
+    });
+}
+
+/// A row that expands a sub-level inside the panel: the label with a chevron that turns from › to
+/// ⌄. Returns whether it was clicked (the caller toggles the expansion).
+fn accordion_row(ui: &mut Ui, label: &str, open: bool, t: &Tokens) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+    if plain_row_hover(ui, &resp) {
+        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+    }
+    a11y::menu_item(&resp, label, "", None);
+    a11y::own_focus(&resp);
+    ui.painter().text(pos2(r.min.x + 10.0, r.center().y), Align2::LEFT_CENTER, label, regular(12.0), t.menu_text);
+    icons::paint(
+        ui.painter(),
+        Rect::from_center_size(pos2(r.max.x - 16.0, r.center().y), vec2(12.0, 12.0)),
+        if open { Icon::Chevron } else { Icon::ChevronRight },
+        t.menu_dim,
+    );
+    resp.clicked()
+}
+
+/// File ▸ Open recent, inline: the recent files (greyed when gone) and Clear recent, indented under
+/// their row. Returns whether one ran (and opens it).
+fn open_recent_inline(app: &mut FigApp, ui: &mut Ui, t: &Tokens) -> bool {
+    let recents: Vec<String> = crate::home_recents::listed(&app.session.prefs.recent_files).cloned().collect();
+    let mut params = None;
+    for p in &recents {
+        let path = std::path::Path::new(p);
+        let name = path.file_name().map_or_else(|| p.clone(), |f| f.to_string_lossy().into_owned());
+        let exists = path.exists();
+        if indented_item(ui, &name, "", exists, false, 16.0, t) && exists {
+            params = Some(json!({"path": p}));
+        }
+    }
+    if !recents.is_empty() {
+        separator(ui);
+    }
+    if indented_item(ui, tr("Clear recent"), "", !recents.is_empty(), false, 16.0, t) && !recents.is_empty() {
+        params = Some(json!({"clear": true}));
+    }
+    let Some(params) = params else { return false };
+    // Through the user path, so an import report shows; `file.openRecent` also drops a file that is gone.
+    if app.run_user("file.openRecent", params).is_some_and(|r| r.get("index").is_some()) {
+        app.ui.home = false;
+    }
+    true
+}
+
+/// The main menu's right pane: the selected `section`'s options. Its items are listed; each
+/// sub-level ("Edit/Copy as", "View/Theme", …) and "Open recent" is a row that expands its options
+/// inside the panel — there are no floating submenus. Returns true when a command ran (the menu
+/// closes, as before).
+fn menu_section(app: &mut FigApp, ui: &mut Ui, section: &str, t: &Tokens) -> bool {
     // The installed plugins head the Plugins menu.
-    if prefix == "Plugins" && crate::plugins_ui::menu(app, ui, &t) {
+    if section == "Plugins" && crate::plugins_ui::menu(app, ui, t) {
         return true;
     }
     let mut clicked = None;
-    let mut subs: Vec<String> = Vec::new();
+    let mut shown: Vec<String> = Vec::new();
     let mut last_sep = true;
     for m in MENU.iter() {
-        if m.menu == prefix {
+        if m.menu == section {
             if m.label == SEP {
                 if !last_sep {
                     separator(ui);
@@ -305,25 +377,54 @@ fn menu_level(app: &mut FigApp, ui: &mut Ui, prefix: &str) -> bool {
             }
             last_sep = false;
             if m.id == "file.openRecent" {
-                if recent_menu(app, ui, prefix, m.label, &i18n::menu_item(m.id, m.label), &t) {
+                let full = format!("{section}/@recent");
+                if accordion_row(ui, &i18n::menu_item(m.id, m.label), is_expanded(ui, &full), t) {
+                    toggle_expanded(ui, &full);
+                }
+                if is_expanded(ui, &full) && open_recent_inline(app, ui, t) {
                     return true;
                 }
                 continue;
             }
-            // One window in the browser.
             let enabled = available(m.id) && !(m.id == "window.new" && ui.ctx().embed_viewports());
             let checked = figcraft_engine::cmd::view::checked(&app.session, m.id).unwrap_or(false);
-            if item(ui, &i18n::menu_item(m.id, m.label), crate::shortcuts::shortcut(m.id).unwrap_or(""), enabled, checked, &t) && enabled {
+            if item(ui, &i18n::menu_item(m.id, m.label), crate::shortcuts::shortcut(m.id).unwrap_or(""), enabled, checked, t) && enabled {
                 clicked = Some(m.id);
             }
-        } else if let Some(rest) = m.menu.strip_prefix(prefix).and_then(|r| r.strip_prefix('/')) {
+        } else if let Some(rest) = m.menu.strip_prefix(section).and_then(|r| r.strip_prefix('/')) {
             let sub = rest.split('/').next().unwrap_or(rest).to_string();
-            if !subs.contains(&sub) {
-                subs.push(sub.clone());
-                last_sep = false;
-                let full = format!("{prefix}/{sub}");
-                if submenu(ui, &full, tr(&sub), &t, |ui| menu_level(app, ui, &full).then_some(())).is_some() {
-                    return true;
+            if shown.contains(&sub) {
+                continue;
+            }
+            shown.push(sub.clone());
+            last_sep = false;
+            let full = format!("{section}/{sub}");
+            if accordion_row(ui, tr(&sub), is_expanded(ui, &full), t) {
+                toggle_expanded(ui, &full);
+            }
+            if is_expanded(ui, &full) {
+                for sm in MENU.iter().filter(|x| x.menu == full) {
+                    if sm.label == SEP {
+                        separator(ui);
+                        continue;
+                    }
+                    if in_project_workspace(app) && PROJECT_WS_HIDDEN.contains(&sm.id) {
+                        continue;
+                    }
+                    let enabled = available(sm.id) && !(sm.id == "window.new" && ui.ctx().embed_viewports());
+                    let checked = figcraft_engine::cmd::view::checked(&app.session, sm.id).unwrap_or(false);
+                    if indented_item(
+                        ui,
+                        &i18n::menu_item(sm.id, sm.label),
+                        crate::shortcuts::shortcut(sm.id).unwrap_or(""),
+                        enabled,
+                        checked,
+                        16.0,
+                        t,
+                    ) && enabled
+                    {
+                        clicked = Some(sm.id);
+                    }
                 }
             }
         }
@@ -333,36 +434,6 @@ fn menu_level(app: &mut FigApp, ui: &mut Ui, prefix: &str) -> bool {
         return true;
     }
     false
-}
-
-/// File ▸ Open recent: the recent files (greyed when the file is gone) and Clear recent. `key` is
-/// the menu's English label, `label` the one shown. Returns whether an item ran.
-fn recent_menu(app: &mut FigApp, ui: &mut Ui, prefix: &str, key: &str, label: &str, t: &Tokens) -> bool {
-    let picked = submenu(ui, &format!("{prefix}/{key}"), label, t, |ui| {
-        let recents: Vec<&String> = crate::home_recents::listed(&app.session.prefs.recent_files).collect();
-        let mut picked = None;
-        for p in recents.iter().copied() {
-            let path = std::path::Path::new(p);
-            let name = path.file_name().map_or_else(|| p.clone(), |f| f.to_string_lossy().into_owned());
-            let exists = path.exists();
-            if item(ui, &name, "", exists, false, t) && exists {
-                picked = Some(json!({"path": p}));
-            }
-        }
-        if !recents.is_empty() {
-            separator(ui);
-        }
-        if item(ui, tr("Clear recent"), "", !recents.is_empty(), false, t) && !recents.is_empty() {
-            picked = Some(json!({"clear": true}));
-        }
-        picked
-    });
-    let Some(params) = picked else { return false };
-    // Through the user path, so an import report shows; `file.openRecent` also drops a file that is gone.
-    if app.run_user("file.openRecent", params).is_some_and(|r| r.get("index").is_some()) {
-        app.ui.home = false;
-    }
-    true
 }
 
 /// Open the main menu at top-level menu `top` (control channel).
@@ -464,73 +535,133 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
     }
     if app.ui.main_menu {
         let mut close = false;
-        // The menu opens under the button that toggles it: top-left in the editor (the rail logo /
-        // hamburger), and under the header's hamburger at the top-right inside a project's UI
-        // Workspace.
-        let (align, offset) = if in_project_workspace(app) {
-            (egui::Align2::RIGHT_TOP, egui::Vec2::new(-8.0, crate::projects::HEADER_H + 8.0))
-        } else {
-            (egui::Align2::LEFT_TOP, egui::Vec2::new(8.0, crate::tabs::HEIGHT + 48.0))
-        };
-        let area = egui::Area::new(main_menu_id()).anchor(align, offset).order(egui::Order::Foreground).constrain(true).show(ctx, |ui| {
-            menu_frame(ui, &t, At { root: main_menu_id(), path: String::new() }, |ui| {
-                // Quick actions search row.
-                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
-                plain_row_hover(ui, &resp);
-                a11y::menu_item(&resp, tr("Actions…"), crate::shortcuts::shortcut("app.actions").unwrap_or(""), None);
-                ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(5), Color32::from_white_alpha(18));
-                icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 16.0, r.center().y), vec2(14.0, 14.0)), Icon::Search, t.menu_dim);
-                ui.painter().text(pos2(r.min.x + 32.0, r.center().y), Align2::LEFT_CENTER, tr("Actions…"), regular(12.0), t.menu_dim);
-                ui.painter().text(
-                    pos2(r.max.x - 10.0, r.center().y),
-                    Align2::RIGHT_CENTER,
-                    pretty_shortcut(crate::shortcuts::shortcut("app.actions").unwrap_or("")),
-                    regular(12.0),
-                    t.menu_dim,
-                );
-                if resp.clicked() {
-                    // MEDIDO en Android: `set_palette` es de upstream; el foco se pide a mano o el teclado
-                    // blando de la paleta parpadea (`palette_focus_pending`).
-                    set_palette(&mut app.ui, true);
-                    app.ui.palette_focus_pending = true;
-                    close = true;
-                }
-                ui.add_space(6.0);
-                // Home: back to the home screen (and out of a project screen); the mobile top
-                // bar has no Home tab, so this is how a phone gets there. Inside a project's UI
-                // Workspace it is hidden: leaving is the header's back button, and the menu
-                // should not offer a way straight out of the project.
-                if !in_project_workspace(app) {
+        // A large centred overlay: the sections down the left, the selected section's options down
+        // the right, both scrolling. Sub-levels expand inside the right pane — no floating submenu.
+        let screen = ctx.content_rect();
+        let w = (screen.width() - 40.0).clamp(300.0, 760.0);
+        let h = (screen.height() - 40.0).clamp(340.0, 620.0);
+        let modal = egui::Modal::new(main_menu_id())
+            .frame(egui::Frame::NONE.fill(t.menu).corner_radius(14).inner_margin(egui::Margin::same(12)).shadow(egui::Shadow {
+                offset: [0, 6],
+                blur: 24,
+                spread: 0,
+                color: Color32::from_black_alpha(90),
+            }))
+            .backdrop_color(Color32::from_black_alpha(150));
+        let resp = modal.show(ctx, |ui| {
+            ui.set_width(w);
+            ui.set_height(h);
+            // Top bar: the title and the close (X).
+            let (top_r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+            ui.painter().text(pos2(top_r.min.x + 2.0, top_r.center().y), Align2::LEFT_CENTER, tr("Menu"), semibold(15.0), t.menu_text);
+            let x_r = Rect::from_center_size(pos2(top_r.max.x - 15.0, top_r.center().y), vec2(30.0, 30.0));
+            let x_resp = ui.interact(x_r, ui.scope_id().with("main_menu_x"), Sense::click());
+            a11y::button(&x_resp, tr("Close"));
+            if x_resp.hovered() {
+                ui.painter().rect_filled(x_r, CornerRadius::same(6), Color32::from_white_alpha(16));
+            }
+            icons::paint(ui.painter(), Rect::from_center_size(x_r.center(), vec2(15.0, 15.0)), Icon::Close, t.menu_text);
+            if x_resp.clicked() {
+                close = true;
+            }
+            ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(8.0);
+            let pane_h = ui.available_height();
+            let section = ctx
+                .data(|d| d.get_temp::<String>(main_menu_section_key()))
+                .filter(|s| TOP_MENUS.contains(&s.as_str()))
+                .unwrap_or_else(|| TOP_MENUS[0].to_string());
+            let left_w = 158.0;
+            let right_w = (w - left_w - 12.0).max(120.0);
+            ui.horizontal_top(|ui| {
+                // Left: Actions…, Home, then the sections.
+                ui.set_width(left_w);
+                ui.set_height(pane_h);
+                egui::ScrollArea::vertical().max_height(pane_h).show(ui, |ui| {
                     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
-                    plain_row_hover(ui, &resp);
-                    a11y::menu_item(&resp, tr("Home"), "", None);
-                    icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 16.0, r.center().y), vec2(14.0, 14.0)), Icon::Home, t.menu_dim);
-                    ui.painter().text(pos2(r.min.x + 32.0, r.center().y), Align2::LEFT_CENTER, tr("Home"), regular(12.0), t.menu_dim);
+                    if plain_row_hover(ui, &resp) {
+                        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+                    }
+                    a11y::menu_item(&resp, tr("Actions…"), crate::shortcuts::shortcut("app.actions").unwrap_or(""), None);
+                    icons::paint(
+                        ui.painter(),
+                        Rect::from_center_size(pos2(r.min.x + 15.0, r.center().y), vec2(14.0, 14.0)),
+                        Icon::Search,
+                        t.menu_dim,
+                    );
+                    ui.painter().text(pos2(r.min.x + 30.0, r.center().y), Align2::LEFT_CENTER, tr("Actions…"), regular(12.0), t.menu_dim);
                     if resp.clicked() {
-                        crate::projects::go_home(app);
+                        // MEDIDO en Android: el foco de la paleta se pide a mano o el teclado blando
+                        // parpadea (`palette_focus_pending`).
+                        set_palette(&mut app.ui, true);
+                        app.ui.palette_focus_pending = true;
                         close = true;
                     }
-                    ui.add_space(6.0);
-                }
-                for top in TOP_MENUS {
-                    if submenu_at(
-                        ui,
-                        SubmenuOptions { area: Id::unique(("menu", *top)), key: top, label: tr(top), gap: 12.0, constrain: true, tokens: &t },
-                        |ui| menu_level(app, ui, top).then_some(()),
-                    )
-                    .is_some()
-                    {
+                    ui.add_space(4.0);
+                    // Home: hidden inside a project's UI Workspace (leaving is the header's back).
+                    if !in_project_workspace(app) {
+                        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+                        if plain_row_hover(ui, &resp) {
+                            ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+                        }
+                        a11y::menu_item(&resp, tr("Home"), "", None);
+                        icons::paint(
+                            ui.painter(),
+                            Rect::from_center_size(pos2(r.min.x + 15.0, r.center().y), vec2(14.0, 14.0)),
+                            Icon::Home,
+                            t.menu_dim,
+                        );
+                        ui.painter().text(pos2(r.min.x + 30.0, r.center().y), Align2::LEFT_CENTER, tr("Home"), regular(12.0), t.menu_dim);
+                        if resp.clicked() {
+                            crate::projects::go_home(app);
+                            close = true;
+                        }
+                        ui.add_space(4.0);
+                    }
+                    ui.add_space(2.0);
+                    for top in TOP_MENUS {
+                        let selected = *top == section.as_str();
+                        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+                        if plain_row_hover(ui, &resp) || selected {
+                            ui.painter().rect_filled(r, CornerRadius::same(5), if selected { Color32::from_white_alpha(28) } else { t.menu_hover });
+                        }
+                        a11y::menu_item(&resp, tr(top), "", None);
+                        ui.painter().text(
+                            pos2(r.min.x + 10.0, r.center().y),
+                            Align2::LEFT_CENTER,
+                            tr(top),
+                            regular(12.0),
+                            if selected { t.menu_text } else { t.menu_dim },
+                        );
+                        if resp.clicked() {
+                            ctx.data_mut(|d| d.insert_temp(main_menu_section_key(), top.to_string()));
+                        }
+                    }
+                });
+                ui.add_space(12.0);
+                // Right: the selected section's options.
+                ui.set_width(right_w);
+                ui.set_height(pane_h);
+                egui::ScrollArea::vertical().max_height(pane_h).show(ui, |ui| {
+                    if menu_section(app, ui, &section, &t) {
                         close = true;
                     }
-                }
+                });
             });
         });
+        // Close: the X, an action that ran, or a backdrop/Esc dismissal — never the opening frame's
+        // own release (the tap that opened the menu lands outside the panel).
         let opened_at = ctx.data(|d| d.get_temp::<f64>(menu_opened_at_id())).unwrap_or(menu_now);
         let just_opened = menu_now <= opened_at;
-        let clicked_outside = !just_opened && (released_outside(ctx, area.response.rect) || ctx.input(|i| i.key_pressed(egui::Key::Escape)));
-        if close || clicked_outside {
+        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if close || (!just_opened && (resp.should_close() || esc)) {
             app.ui.main_menu = false;
             forget_tree(ctx, main_menu_id());
+            ctx.data_mut(|d| {
+                d.remove::<String>(main_menu_section_key());
+                d.remove::<Vec<String>>(main_menu_expanded_key());
+            });
         }
     }
     // Context menu (from the keyboard: at the focused layer row or the canvas selection, taking the
