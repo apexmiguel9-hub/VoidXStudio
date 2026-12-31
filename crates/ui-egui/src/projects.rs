@@ -711,8 +711,8 @@ fn card_layout(card: Rect, kind: FileKind) -> CardLayout {
     // Main gets a play triangle with a Lucide chevron centred beside it, between the icon and the
     // name; the name starts after them so neither hides behind the text. Other kinds keep the name
     // tight against the icon.
-    let play = (kind == FileKind::Main)
-        .then_some(Rect::from_min_size(pos2(icon.max.x + 4.0 * z, card.center().y - 10.0 * z), vec2(38.0 * z, 20.0 * z)));
+    let play =
+        (kind == FileKind::Main).then_some(Rect::from_min_size(pos2(icon.max.x + 4.0 * z, card.center().y - 10.0 * z), vec2(38.0 * z, 20.0 * z)));
     let text_x = play.map_or(icon.max.x + 12.0 * z, |p| p.max.x + 6.0 * z);
     let text_w = (edit.min.x - 8.0 * z - text_x).max(20.0);
     let name = Rect::from_min_size(pos2(text_x, card.center().y - 18.0 * z), vec2(text_w, 18.0 * z));
