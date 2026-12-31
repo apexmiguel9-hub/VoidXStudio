@@ -184,19 +184,15 @@ pub fn build(cc: &eframe::CreationContext<'_>) -> std::result::Result<Box<dyn ef
     if let Some(prefs) = browser::load_prefs() {
         session.prefs = prefs;
     }
-    // `file.new` paints the first page with the interface's theme, and this runs before the
-    // first UI frame: tell the session now so a saved light theme (or the dark default) doesn't
-    // create the wrong page colour.
+    // The session's dark flag is set before the first UI frame so a document created later (New
+    // design file, or an open) takes the page colour of the theme in force now. The app starts on
+    // Home with no document: nothing is created until the user asks for it.
     let dark = match session.prefs.theme.as_str() {
         "light" => false,
         "dark" => true,
         _ => cc.egui_ctx.system_theme().unwrap_or(egui::Theme::Dark) == egui::Theme::Dark,
     };
     session.set_ui_dark(dark);
-    // Primera ejecucion: arranca en un fichero nuevo, no en home vacio.
-    if session.docs.is_empty() {
-        let _ = session.execute("file.new", &serde_json::json!({}));
-    }
     #[cfg(target_os = "android")]
     let services: Box<dyn figcraft_ui_egui::Services> = Box::new(browser::Android);
     // MEDIDO: en escritorio no hay browser ni permiso, asi que se usan servicios sin
