@@ -389,14 +389,19 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         spec!("view.themeLight", "Light theme", "{}", false, |s, _| {
             s.prefs.theme = "light".into();
+            // Marked so the app writes the preference at once: Android can kill the process with no
+            // clean exit, so a theme picked in Preferences has to be on disk right away.
+            s.prefs_unsaved = true;
             ok()
         }),
         spec!("view.themeDark", "Dark theme", "{}", false, |s, _| {
             s.prefs.theme = "dark".into();
+            s.prefs_unsaved = true;
             ok()
         }),
         spec!("view.themeSystem", "Follow system theme", "{}", false, |s, _| {
             s.prefs.theme = "system".into();
+            s.prefs_unsaved = true;
             ok()
         }),
         spec!("pref.keepTool", "Keep tool selected after use", "{on?}", false, |s, p| pref(s, p, |x| &mut x.keep_tool)),

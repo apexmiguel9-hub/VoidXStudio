@@ -36,7 +36,8 @@ pub struct Prefs {
     /// A mouse wheel zooms the canvas about the pointer, and Cmd/Ctrl+wheel scrolls it (off: the
     /// other way round). Trackpads are unchanged.
     pub scroll_wheel_zoom: bool,
-    /// "system" by default; an explicit "light" or "dark" choice stays saved.
+    /// "dark" (the dark blue look) by default, whatever the system theme; an explicit "light",
+    /// "dark" or "system" choice in Preferences stays saved.
     pub theme: String,
     /// The widths of the main window's left and right panels (the interface keeps them within its
     /// limits; other windows have their own while they are open).
@@ -136,7 +137,9 @@ impl Default for Prefs {
             number_keys_opacity: true,
             show_dimensions: true,
             scroll_wheel_zoom: false,
-            theme: "system".into(),
+            // Dark blue is the app's look by default, whatever the system theme; Preferences can
+            // still pick light (and the choice is kept).
+            theme: "dark".into(),
             panel_widths: (240.0, 240.0),
             pages_height: None,
             language: "system".into(),

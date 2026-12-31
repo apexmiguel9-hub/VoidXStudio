@@ -80,8 +80,9 @@ impl Color {
     pub const DEFAULT_SHAPE: Color = Color::from_rgb8_const(0xD9, 0xD9, 0xD9);
     /// Default page background (#F5F5F5).
     pub const DEFAULT_PAGE: Color = Color::from_rgb8_const(0xF5, 0xF5, 0xF5);
-    /// The background of a page made while the interface shows its dark theme (#1E1E1E).
-    pub const DARK_PAGE: Color = Color::from_rgb8_const(0x1E, 0x1E, 0x1E);
+    /// The background of a page made while the interface shows its dark theme (#0B1426, the dark
+    /// blue base).
+    pub const DARK_PAGE: Color = Color::from_rgb8_const(0x0B, 0x14, 0x26);
 
     pub fn new(r: f32, g: f32, b: f32, a: f32) -> Self {
         Self { r: clamp01(r), g: clamp01(g), b: clamp01(b), a: clamp01(a) }

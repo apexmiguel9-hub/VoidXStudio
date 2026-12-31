@@ -1,4 +1,4 @@
-//! The page colour of a new file follows the interface's theme when it is made (dark: #1E1E1E,
+//! The page colour of a new file follows the interface's theme when it is made (dark: #0B1426,
 //! light: #F5F5F5) and is the page's own from then on; an added page takes the colour of the page
 //! it was added from. A session without an interface (CLI, MCP, exports) has no theme and keeps the
 //! light default. Text drawn with the Text tool is white on a dark page and black on a light one.
@@ -40,7 +40,7 @@ fn draw_text(s: &mut Session, x: f64, y: f64) -> NodeId {
 #[test]
 fn new_files_take_the_theme_they_are_made_in_and_added_pages_follow() {
     // (theme the interface reported, colour of a new file's page and of a page added to it)
-    for (dark, want) in [(None, "#F5F5F5"), (Some(false), "#F5F5F5"), (Some(true), "#1E1E1E")] {
+    for (dark, want) in [(None, "#F5F5F5"), (Some(false), "#F5F5F5"), (Some(true), "#0B1426")] {
         let mut s = Session::empty();
         if let Some(d) = dark {
             s.set_ui_dark(d);
@@ -62,10 +62,10 @@ fn a_change_of_theme_leaves_existing_pages_alone() {
     ex(&mut s, "file.new", json!({}));
     s.set_ui_dark(false);
     ex(&mut s, "page.add", json!({}));
-    assert_eq!(backgrounds(&s), ["#1E1E1E", "#1E1E1E"], "an added page follows its page, not the theme");
+    assert_eq!(backgrounds(&s), ["#0B1426", "#0B1426"], "an added page follows its page, not the theme");
     ex(&mut s, "page.setBackground", json!({"color": "#F5F5F5"}));
     s.set_ui_dark(true);
-    assert_eq!(backgrounds(&s), ["#1E1E1E", "#F5F5F5"], "each page keeps its colour");
+    assert_eq!(backgrounds(&s), ["#0B1426", "#F5F5F5"], "each page keeps its colour");
     // A copy of a page is that page's colour, whatever the theme.
     let first = s.doc().unwrap().pages[0];
     s.set_ui_dark(false);
@@ -102,7 +102,7 @@ fn an_added_page_takes_the_current_pages_colour() {
     ex(&mut s, "page.setBackground", json!({"color": "#0B1F3A"}));
     ex(&mut s, "page.select", json!({"index": 0}));
     ex(&mut s, "page.add", json!({}));
-    assert_eq!(backgrounds(&s), ["#1E1E1E", "#0B1F3A", "#1E1E1E"], "the current page decides, not the last");
+    assert_eq!(backgrounds(&s), ["#0B1426", "#0B1F3A", "#0B1426"], "the current page decides, not the last");
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn the_file_the_app_opened_with_takes_the_theme_once_it_is_known() {
     // Made before the interface knew its theme, nothing done to it yet.
     let mut s = Session::new();
     s.set_ui_dark(true);
-    assert_eq!(backgrounds(&s), ["#1E1E1E"]);
+    assert_eq!(backgrounds(&s), ["#0B1426"]);
     assert!(!s.ds().unwrap().is_dirty(), "still a file without changes");
     assert!(s.ds().unwrap().history.undo.is_empty());
     // A file with something in it, or one whose page colour was chosen, is left as it is.
@@ -165,7 +165,7 @@ fn opened_files_keep_their_page_colour() {
 #[test]
 fn text_drawn_on_a_dark_page_is_white_and_on_a_light_page_black() {
     // (page colour, the new text's fill): by the page, not the theme.
-    for (page, want) in [("#1E1E1E", Color::WHITE), ("#F5F5F5", Color::BLACK), ("#0B1F3A", Color::WHITE), ("#FFE08A", Color::BLACK)] {
+    for (page, want) in [("#0B1426", Color::WHITE), ("#F5F5F5", Color::BLACK), ("#0B1F3A", Color::WHITE), ("#FFE08A", Color::BLACK)] {
         let mut s = Session::new();
         ex(&mut s, "page.setBackground", json!({"color": page}));
         let t = draw_text(&mut s, 40.0, 40.0);
