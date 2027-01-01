@@ -127,3 +127,50 @@ fn copying_a_link_from_a_frames_name_label_links_that_frame() {
     crate::menus::invoke(&mut u.app, "edit.copyLink");
     assert_eq!(copied.lock().unwrap().last().cloned(), Some(format!("figcraft://node/{}", a.0)));
 }
+
+/// A long-press menu is often opened in a corner and then the canvas is swiped beneath it: the
+/// menu must never leave the screen (it is anchored clamped before layout, not slid after it,
+/// which is where taps used to land outside the row the user saw), and a swipe that lifts off
+/// outside the menu is not a tap — it must never close it. Only a tap outside does.
+#[test]
+fn the_context_menu_stays_on_screen_and_a_swipe_never_closes_it() {
+    let mut s = Session::new();
+    let f = id(&s.execute("frame.create", &json!({"x": 0, "y": 0, "width": 300, "height": 200})).unwrap());
+    let mut u = Ui::new(s);
+    u.screen = egui::Vec2::new(720.0, 1600.0); // a portrait phone
+    u.frame(vec![]);
+    // A long press at the bottom-right corner: the menu (some 780 px tall, 240 wide) cannot open
+    // towards the corner; it is clamped to fit before it is ever laid out.
+    u.app.ui.context_menu = Some((Pos2::new(700.0, 1560.0), vec![f]));
+    u.frame(vec![]);
+    let shapes = flat(&u.frame_output(vec![]).shapes);
+    for label in ["Paste to replace", "Wrap in new section", "Delete"] {
+        let at = text_center(&shapes, label);
+        assert!(at.x > 0.0 && at.x < 720.0 && at.y > 0.0 && at.y < 1600.0, "{label} at {at:?} is on the screen");
+    }
+    assert!(u.app.ui.context_menu.is_some(), "the menu is open");
+
+    // A swipe on the canvas that lifts off far from where it pressed: not a tap, not a dismissal.
+    u.drag_to(Pos2::new(400.0, 100.0), Pos2::new(500.0, 800.0));
+    u.button(Pos2::new(500.0, 800.0), false);
+    assert!(u.app.ui.context_menu.is_some(), "the swipe left the menu open");
+
+    // A tap outside is still a tap: it closes.
+    u.button(Pos2::new(100.0, 1200.0), true);
+    u.button(Pos2::new(100.0, 1200.0), false);
+    assert!(u.app.ui.context_menu.is_none(), "a tap outside closes");
+
+    // And the clamped menu answers where its rows are: tapping Delete deletes the layer. The real
+    // long-press flow selects the layer before the menu opens; the rows act on the selection, and
+    // the panel is sized before layout (its Area's first frame would otherwise clip at the style's
+    // default size, leaving the lower rows outside its layer).
+    u.app.session.set_selection(vec![f]);
+    u.app.ui.context_menu = Some((Pos2::new(700.0, 1560.0), vec![f]));
+    u.frame(vec![]);
+    let at = text_center(&flat(&u.frame_output(vec![]).shapes), "Delete");
+    u.button(at, true);
+    u.button(at, false);
+    assert!(u.app.ui.context_menu.is_none(), "the tapped row ran");
+    let doc = u.app.session.doc().ok();
+    assert!(doc.and_then(|d| d.node(f)).is_none(), "the frame was deleted");
+}

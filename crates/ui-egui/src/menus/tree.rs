@@ -399,6 +399,12 @@ pub(super) fn menu_frame<R>(ui: &mut Ui, t: &Tokens, at: At, add: impl FnOnce(&m
 /// A menu's narrowest width.
 const MENU_W: f32 = 240.0;
 
+/// The width a menu level's rows have asked for so far, at least [`MENU_W`]: what the panel will
+/// be as wide as on the frame it (re)opens.
+pub(super) fn menu_width(ctx: &egui::Context, at: &At) -> f32 {
+    ctx.data(|d| d.get_temp::<f32>(width_key_for(at))).unwrap_or(0.0).max(MENU_W)
+}
+
 /// Where a menu remembers the width its rows need, per menu level and language.
 fn width_key_for(at: &At) -> Id {
     Id::unique(("menu_w", at.root, at.path.clone(), i18n::current().map(|l| l.code)))

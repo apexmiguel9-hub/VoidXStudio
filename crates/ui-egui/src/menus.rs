@@ -25,7 +25,7 @@ pub(crate) use palette::{ActionRow, command_sections, palette_sections, recent_r
 pub use palette::{PaletteTab, set_palette, toggle_palette};
 pub use select_layer::open_select_layer;
 use select_layer::{SELECT_LAYER, select_layer_ask_id, select_layer_menu};
-use tree::{At, indented_item, menu_frame, plain_row_hover, set_open};
+use tree::{At, indented_item, menu_frame, menu_width, plain_row_hover, set_open};
 pub(crate) use tree::{forget_tree, item, separator, submenu};
 
 /// Commands the UI layer implements itself (dialogs and platform actions).
@@ -461,19 +461,24 @@ fn over_menu_at(ctx: &egui::Context, p: egui::Pos2) -> bool {
     ctx.layer_id_at(p).is_some_and(|l| l.order == egui::Order::Foreground)
 }
 
-/// Whether a release closed the menu: it is outside every menu panel and the parent area.
+/// Whether a release closed the menu: a TAP outside every menu panel and the parent area.
 ///
 /// This waits for the release. Closing on the press hit an Android touch race: the press that
 /// opened a submenu could be followed by a frame without an interact position, which counted
 /// as "outside" and closed the whole menu before the row ever ran.
+/// The release must be a click: egui only calls a release a click when it lands near where the
+/// gesture pressed, soon enough. A swipe, a pan or a scroll fling that happens to lift off
+/// outside the menu is none of those — it must never count as "tapping outside"; only a tap
+/// dismisses.
 fn released_outside(ctx: &egui::Context, parent: egui::Rect) -> bool {
     // Take the position out before asking the context anything else: `ctx.input` holds the
     // context's write lock while its closure runs, and `over_menu_at` -> `layer_id_at` locks it
     // again. egui's own docs warn that calling into `ctx` from an `input` closure deadlocks.
     // On Android the release of a tap outside the main panel (on a submenu, or on the canvas to
     // dismiss) hit exactly that, froze the UI for 10 s and aborted the process.
-    let released = ctx.input(|i| i.pointer.any_released().then(|| i.pointer.interact_pos().or_else(|| i.pointer.latest_pos())).flatten());
-    released.is_some_and(|p| !parent.contains(p) && !over_menu_at(ctx, p))
+    let (released, tapped) = ctx
+        .input(|i| (i.pointer.any_released().then(|| i.pointer.interact_pos().or_else(|| i.pointer.latest_pos())).flatten(), i.pointer.any_click()));
+    released.is_some_and(|p| tapped && !parent.contains(p) && !over_menu_at(ctx, p))
 }
 
 const TOP_MENUS: &[&str] = &[
@@ -674,170 +679,194 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
             a11y::popup(&mut app.ui.nav, f, Id::unique("ctx_menu"));
         }
         let mut close = false;
-        let area = egui::Area::new(ctx_menu_id()).fixed_pos(pos).order(egui::Order::Foreground).constrain(true).show(ctx, |ui| {
-            menu_frame(ui, &t, At { root: ctx_menu_id(), path: String::new() }, |ui| {
-                if select_layer_menu(app, ui, pos, &t) {
-                    close = true;
-                }
-                let has_sel = !ids.is_empty();
-                // Sections in the selection add a contents toggle naming what it will do.
-                let section_toggle = app.session.doc().ok().and_then(|doc| {
-                    let secs: Vec<bool> = ids
-                        .iter()
-                        .filter_map(|i| doc.node(*i))
-                        .filter(|n| matches!(n.kind, figcraft_doc::NodeKind::Section { .. }))
-                        .map(|n| n.hides_contents())
-                        .collect();
-                    (!secs.is_empty()).then(|| if secs.iter().all(|h| *h) { tr("Show section contents") } else { tr("Hide section contents") })
-                });
-                // Frames on the page (or in a section) convert to sections, and sections to frames.
-                let convert = app.session.doc().ok().and_then(|doc| {
-                    let nodes: Vec<_> = ids.iter().filter_map(|i| doc.node(*i)).collect();
-                    let on_board = |n: &figcraft_doc::Node| {
-                        n.parent.and_then(|p| doc.node(p)).is_some_and(|p| p.is_page() || matches!(p.kind, figcraft_doc::NodeKind::Section { .. }))
-                    };
-                    if nodes.is_empty() {
-                        None
-                    } else if nodes.iter().all(|n| matches!(n.kind, figcraft_doc::NodeKind::Section { .. })) {
-                        Some((tr("Convert to frame"), "object.convertToFrame"))
-                    } else if nodes.iter().all(|n| matches!(n.kind, figcraft_doc::NodeKind::Frame) && on_board(n)) {
-                        Some((tr("Convert to section"), "object.convertToSection"))
-                    } else {
-                        None
-                    }
-                });
-                // Two or more main components combine into a component set. Judged on the selection
-                // the command acts on: a layer row right-clicked in a multi-selection passes only itself.
-                let combine = app
-                    .session
-                    .doc()
-                    .ok()
-                    .filter(|doc| figcraft_engine::cmd::component::can_combine_variants(doc, &app.session.selection()))
-                    .map(|_| i18n::command("component.combineVariants", "Combine as variants"));
-                // One layer with an image fill can be cropped (judged on the selection, as above).
-                let crop = app.session.doc().ok().is_some_and(|doc| {
-                    matches!(app.session.selection().as_slice(), [id] if doc.node(*id).and_then(figcraft_engine::cmd::image::top_image_fill).is_some())
-                });
-                let copy_link = i18n::command("edit.copyLink", "Copy link to selection");
-                let mut entries: Vec<(&str, &str)> = if has_sel {
-                    vec![
-                        (tr("Copy"), "edit.copy"),
-                        (tr("Paste here"), "edit.paste"),
-                        (tr("Paste to replace"), "edit.pasteReplace"),
-                        (tr("Copy as"), COPY_AS),
-                        ("-", ""),
-                        (tr("Bring to front"), "arrange.front"),
-                        (tr("Bring forward"), "arrange.forward"),
-                        (tr("Send backward"), "arrange.backward"),
-                        (tr("Send to back"), "arrange.back"),
-                        ("-", ""),
-                        (tr("Group selection"), "object.group"),
-                        (tr("Frame selection"), "object.frameSelection"),
-                        (tr("Wrap in new section"), "object.wrapInSection"),
-                        (tr("Ungroup"), "object.ungroup"),
-                        (tr("Flatten"), "vector.flatten"),
-                        (tr("Outline stroke"), "vector.outlineStroke"),
-                        (tr("Use as mask"), "object.mask"),
-                        ("-", ""),
-                        (tr("Add auto layout"), "layout.add"),
-                        (tr("Remove all auto layout"), "layout.removeAll"),
-                        (tr("Create component"), "component.create"),
-                        (tr("Detach instance"), "component.detach"),
-                        ("-", ""),
-                        (tr("Show/Hide"), "object.toggleVisible"),
-                        (tr("Lock/Unlock"), "object.toggleLock"),
-                        ("-", ""),
-                        (tr("Flip horizontal"), "object.flipH"),
-                        (tr("Flip vertical"), "object.flipV"),
-                        ("-", ""),
-                        (tr("Delete"), "edit.delete"),
-                    ]
-                } else {
-                    vec![
-                        (tr("Paste here"), "edit.paste"),
-                        ("-", ""),
-                        (tr("Select all"), "select.all"),
-                        ("-", ""),
-                        (tr("Show/Hide UI"), "view.toggleUi"),
-                        (tr("Zoom to fit"), "view.zoomFit"),
-                        (tr("Rulers"), "view.rulers"),
-                        (tr("Pixel grid"), "view.pixelGrid"),
-                    ]
-                };
-                if let Some(label) = section_toggle
-                    && let Some(at) = entries.iter().position(|e| e.1 == "object.toggleLock")
-                {
-                    entries.insert(at + 1, (label, "section.toggleContents"));
-                }
-                if let Some(entry) = convert
-                    && let Some(at) = entries.iter().position(|e| e.1 == "object.wrapInSection")
-                {
-                    entries.insert(at + 1, entry);
-                }
-                if let Some(label) = &combine
-                    && let Some(at) = entries.iter().position(|e| e.1 == "component.create")
-                {
-                    entries.insert(at + 1, (label, "component.combineVariants"));
-                }
-                if crop && let Some(at) = entries.iter().position(|e| e.1 == "object.mask") {
-                    entries.insert(at + 1, (tr("Crop image"), "image.crop"));
-                }
-                // An instance's actions reach its main component: replace "Create component" with
-                // "Go to main component" (as in Figma's context menu).
-                if app
-                    .session
-                    .doc()
-                    .ok()
-                    .is_some_and(|doc| ids.iter().all(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, figcraft_doc::NodeKind::Instance { .. }))))
-                    && let Some(at) = entries.iter().position(|e| e.1 == "component.create")
-                {
-                    entries[at] = (tr("Go to main component"), "component.goToMain");
-                }
-                // A right-clicked ruler guide (selected, with no layers) can be removed.
-                if !has_sel && app.session.ds().is_ok_and(|d| d.selected_guide().is_some()) {
-                    entries.splice(0..0, [(tr("Remove guide"), "guide.remove"), ("-", "")]);
-                }
-                for (label, id) in &entries {
-                    if *label == "-" {
-                        separator(ui);
-                        continue;
-                    }
-                    if *id == COPY_AS {
-                        let copy_items = [
-                            (tr("Copy as CSS"), "edit.copyAsCss"),
-                            (tr("Copy as SVG"), "edit.copyAsSvg"),
-                            (tr("Copy as PNG"), "edit.copyAsPng"),
-                            (&*copy_link, "edit.copyLink"),
-                        ];
-                        let picked = submenu(ui, COPY_AS, label, &t, |ui| {
-                            let mut picked = None;
-                            for (label, id) in copy_items {
-                                let sc = crate::shortcuts::shortcut(id).unwrap_or("");
-                                if item(ui, label, sc, available(id), false, &t) {
-                                    picked = Some(id);
-                                }
-                            }
-                            picked
-                        });
-                        if let Some(id) = picked {
-                            invoke(app, id);
-                            close = true;
-                        }
-                        continue;
-                    }
-                    let sc = crate::shortcuts::shortcut(id).unwrap_or("");
-                    if item(ui, label, sc, available(id), false, &t) {
-                        if *id == "edit.paste" {
-                            let p = app.to_page(pos);
-                            paste(app, None, Some((p.x, p.y)));
-                        } else {
-                            invoke(app, id);
-                        }
+        let has_sel = !ids.is_empty();
+        // Sections in the selection add a contents toggle naming what it will do.
+        let section_toggle = app.session.doc().ok().and_then(|doc| {
+            let secs: Vec<bool> = ids
+                .iter()
+                .filter_map(|i| doc.node(*i))
+                .filter(|n| matches!(n.kind, figcraft_doc::NodeKind::Section { .. }))
+                .map(|n| n.hides_contents())
+                .collect();
+            (!secs.is_empty()).then(|| if secs.iter().all(|h| *h) { tr("Show section contents") } else { tr("Hide section contents") })
+        });
+        // Frames on the page (or in a section) convert to sections, and sections to frames.
+        let convert = app.session.doc().ok().and_then(|doc| {
+            let nodes: Vec<_> = ids.iter().filter_map(|i| doc.node(*i)).collect();
+            let on_board = |n: &figcraft_doc::Node| {
+                n.parent.and_then(|p| doc.node(p)).is_some_and(|p| p.is_page() || matches!(p.kind, figcraft_doc::NodeKind::Section { .. }))
+            };
+            if nodes.is_empty() {
+                None
+            } else if nodes.iter().all(|n| matches!(n.kind, figcraft_doc::NodeKind::Section { .. })) {
+                Some((tr("Convert to frame"), "object.convertToFrame"))
+            } else if nodes.iter().all(|n| matches!(n.kind, figcraft_doc::NodeKind::Frame) && on_board(n)) {
+                Some((tr("Convert to section"), "object.convertToSection"))
+            } else {
+                None
+            }
+        });
+        // Two or more main components combine into a component set. Judged on the selection
+        // the command acts on: a layer row right-clicked in a multi-selection passes only itself.
+        let combine = app
+            .session
+            .doc()
+            .ok()
+            .filter(|doc| figcraft_engine::cmd::component::can_combine_variants(doc, &app.session.selection()))
+            .map(|_| i18n::command("component.combineVariants", "Combine as variants"));
+        // One layer with an image fill can be cropped (judged on the selection, as above).
+        let crop = app.session.doc().ok().is_some_and(
+            |doc| matches!(app.session.selection().as_slice(), [id] if doc.node(*id).and_then(figcraft_engine::cmd::image::top_image_fill).is_some()),
+        );
+        let copy_link = i18n::command("edit.copyLink", "Copy link to selection");
+        let mut entries: Vec<(&str, &str)> = if has_sel {
+            vec![
+                (tr("Copy"), "edit.copy"),
+                (tr("Paste here"), "edit.paste"),
+                (tr("Paste to replace"), "edit.pasteReplace"),
+                (tr("Copy as"), COPY_AS),
+                ("-", ""),
+                (tr("Bring to front"), "arrange.front"),
+                (tr("Bring forward"), "arrange.forward"),
+                (tr("Send backward"), "arrange.backward"),
+                (tr("Send to back"), "arrange.back"),
+                ("-", ""),
+                (tr("Group selection"), "object.group"),
+                (tr("Frame selection"), "object.frameSelection"),
+                (tr("Wrap in new section"), "object.wrapInSection"),
+                (tr("Ungroup"), "object.ungroup"),
+                (tr("Flatten"), "vector.flatten"),
+                (tr("Outline stroke"), "vector.outlineStroke"),
+                (tr("Use as mask"), "object.mask"),
+                ("-", ""),
+                (tr("Add auto layout"), "layout.add"),
+                (tr("Remove all auto layout"), "layout.removeAll"),
+                (tr("Create component"), "component.create"),
+                (tr("Detach instance"), "component.detach"),
+                ("-", ""),
+                (tr("Show/Hide"), "object.toggleVisible"),
+                (tr("Lock/Unlock"), "object.toggleLock"),
+                ("-", ""),
+                (tr("Flip horizontal"), "object.flipH"),
+                (tr("Flip vertical"), "object.flipV"),
+                ("-", ""),
+                (tr("Delete"), "edit.delete"),
+            ]
+        } else {
+            vec![
+                (tr("Paste here"), "edit.paste"),
+                ("-", ""),
+                (tr("Select all"), "select.all"),
+                ("-", ""),
+                (tr("Show/Hide UI"), "view.toggleUi"),
+                (tr("Zoom to fit"), "view.zoomFit"),
+                (tr("Rulers"), "view.rulers"),
+                (tr("Pixel grid"), "view.pixelGrid"),
+            ]
+        };
+        if let Some(label) = section_toggle
+            && let Some(at) = entries.iter().position(|e| e.1 == "object.toggleLock")
+        {
+            entries.insert(at + 1, (label, "section.toggleContents"));
+        }
+        if let Some(entry) = convert
+            && let Some(at) = entries.iter().position(|e| e.1 == "object.wrapInSection")
+        {
+            entries.insert(at + 1, entry);
+        }
+        if let Some(label) = &combine
+            && let Some(at) = entries.iter().position(|e| e.1 == "component.create")
+        {
+            entries.insert(at + 1, (label, "component.combineVariants"));
+        }
+        if crop && let Some(at) = entries.iter().position(|e| e.1 == "object.mask") {
+            entries.insert(at + 1, (tr("Crop image"), "image.crop"));
+        }
+        // An instance's actions reach its main component: replace "Create component" with
+        // "Go to main component" (as in Figma's context menu).
+        if app
+            .session
+            .doc()
+            .ok()
+            .is_some_and(|doc| ids.iter().all(|i| doc.node(*i).is_some_and(|n| matches!(n.kind, figcraft_doc::NodeKind::Instance { .. }))))
+            && let Some(at) = entries.iter().position(|e| e.1 == "component.create")
+        {
+            entries[at] = (tr("Go to main component"), "component.goToMain");
+        }
+        // A right-clicked ruler guide (selected, with no layers) can be removed.
+        if !has_sel && app.session.ds().is_ok_and(|d| d.selected_guide().is_some()) {
+            entries.splice(0..0, [(tr("Remove guide"), "guide.remove"), ("-", "")]);
+        }
+        // Anchor clamped BEFORE layout: the menu never lands partly off screen and egui never
+        // has to slide a laid-out panel after the fact — a panel moved after layout is where
+        // taps land outside the row the user saw (the old main menu's bug). Rows are 28 px and a
+        // separator 9, so the panel's height is known before drawing it; on Android menu_frame's
+        // ScrollArea caps it at the screen height. The keyboard path's select-layer rows sit on
+        // top of these; constrain stays as the safety net there.
+        let screen = ctx.content_rect();
+        let at = At { root: ctx_menu_id(), path: String::new() };
+        let w = menu_width(ctx, &at).min(screen.width() - 16.0);
+        let rows = entries.iter().filter(|(label, _)| *label != "-").count() as f32;
+        let seps = entries.iter().filter(|(label, _)| *label == "-").count() as f32;
+        let panel_h = 16.0 + (rows * 28.0 + seps * 9.0).min(screen.height() - 24.0);
+        let px = pos.x.clamp(screen.min.x + 8.0, (screen.max.x - 8.0 - w).max(screen.min.x + 8.0));
+        let py = pos.y.clamp(screen.min.y + 8.0, (screen.max.y - 8.0 - panel_h).max(screen.min.y + 8.0));
+        // The Area's first frame measures itself at the style's default size (600x400), and a
+        // ScrollArea reports its viewport — not its content — as the minimum size: without an
+        // explicit size the panel would clip at ~384 px and the rows below it would sit outside
+        // the panel's layer (taps there close the menu instead of running the row). The size is
+        // known before layout — the same rows and separators the clamp above counts.
+        let area = egui::Area::new(ctx_menu_id())
+            .fixed_pos(pos2(px, py))
+            .default_size(vec2(w + 16.0, panel_h + 16.0))
+            .order(egui::Order::Foreground)
+            .constrain(true)
+            .show(ctx, |ui| {
+                menu_frame(ui, &t, at, |ui| {
+                    if select_layer_menu(app, ui, pos, &t) {
                         close = true;
                     }
-                }
+                    for (label, id) in &entries {
+                        if *label == "-" {
+                            separator(ui);
+                            continue;
+                        }
+                        if *id == COPY_AS {
+                            let copy_items = [
+                                (tr("Copy as CSS"), "edit.copyAsCss"),
+                                (tr("Copy as SVG"), "edit.copyAsSvg"),
+                                (tr("Copy as PNG"), "edit.copyAsPng"),
+                                (&*copy_link, "edit.copyLink"),
+                            ];
+                            let picked = submenu(ui, COPY_AS, label, &t, |ui| {
+                                let mut picked = None;
+                                for (label, id) in copy_items {
+                                    let sc = crate::shortcuts::shortcut(id).unwrap_or("");
+                                    if item(ui, label, sc, available(id), false, &t) {
+                                        picked = Some(id);
+                                    }
+                                }
+                                picked
+                            });
+                            if let Some(id) = picked {
+                                invoke(app, id);
+                                close = true;
+                            }
+                            continue;
+                        }
+                        let sc = crate::shortcuts::shortcut(id).unwrap_or("");
+                        if item(ui, label, sc, available(id), false, &t) {
+                            if *id == "edit.paste" {
+                                let p = app.to_page(pos);
+                                paste(app, None, Some((p.x, p.y)));
+                            } else {
+                                invoke(app, id);
+                            }
+                            close = true;
+                        }
+                    }
+                });
             });
-        });
         // The press of a tap that opened the menu (press and release in one frame) is spared.
         let fresh = !std::mem::replace(&mut app.ui.context_menu_shown, true);
         let released = ctx.input(|i| i.pointer.any_released());
