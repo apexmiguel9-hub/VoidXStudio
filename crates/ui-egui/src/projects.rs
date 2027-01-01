@@ -708,11 +708,10 @@ fn card_layout(card: Rect, kind: FileKind) -> CardLayout {
     let icon = Rect::from_min_size(pos2(card.min.x + 16.0 * z, card.center().y - 20.0 * z), vec2(40.0 * z, 40.0 * z));
     let edit_w = 78.0 * z;
     let edit = Rect::from_min_size(pos2(card.max.x - edit_w - 12.0 * z, card.center().y - 14.0 * z), vec2(edit_w, 28.0 * z));
-    // Main gets a play triangle with a Lucide chevron centred beside it, between the icon and the
-    // name; the name starts after them so neither hides behind the text. Other kinds keep the name
-    // tight against the icon.
-    let play =
-        (kind == FileKind::Main).then_some(Rect::from_min_size(pos2(icon.max.x + 4.0 * z, card.center().y - 10.0 * z), vec2(38.0 * z, 20.0 * z)));
+    // Main's big play triangle is its kind icon itself: the play button's hit rect is the icon plus
+    // the Lucide chevron drawn beside it, and the name starts after both so neither hides behind the
+    // text. Other kinds keep the name tight against the icon.
+    let play = (kind == FileKind::Main).then_some(Rect::from_min_size(icon.min, vec2(icon.width() + 18.0 * z, icon.height())));
     let text_x = play.map_or(icon.max.x + 12.0 * z, |p| p.max.x + 6.0 * z);
     let text_w = (edit.min.x - 8.0 * z - text_x).max(20.0);
     let name = Rect::from_min_size(pos2(text_x, card.center().y - 18.0 * z), vec2(text_w, 18.0 * z));
@@ -754,14 +753,13 @@ fn draw_card(ui: &Ui, layout: &CardLayout, name: &str, kind: FileKind, hovered: 
     );
     painter.rect_filled(card, radius, tint(BG, color, if hovered { 0.16 } else { 0.10 }));
     painter.rect_stroke(card, radius, Stroke::new(2.0 * z, color), StrokeKind::Inside);
-    // The kind's icon on the left; Main's play is a separate (inert) button beside it.
+    // The kind's icon on the left: for Main it is the big play triangle (the inert play button),
+    // with the Lucide chevron centred beside it.
     lucide::paint(painter, layout.icon, kind_icon(kind), color);
-    if let Some(play) = layout.play {
-        // The play triangle, and a Lucide chevron centred beside it (both scale with the card).
-        let h = play.height();
-        let tri = Rect::from_min_size(pos2(play.min.x + 3.0 * z, play.center().y - h * 0.4), vec2(h * 0.8, h * 0.8));
-        lucide::paint(painter, tri, Lucide::Play, color);
-        let chev = Rect::from_min_size(pos2(play.max.x - h * 0.85, play.center().y - h * 0.35), vec2(h * 0.7, h * 0.7));
+    if layout.play.is_some() {
+        // Only the big triangle is the play button (it is the kind's own icon, drawn above); a
+        // Lucide chevron sits centred beside it, both scaling with the card.
+        let chev = Rect::from_center_size(pos2(layout.icon.max.x + 9.0 * z, layout.icon.center().y), vec2(14.0 * z, 14.0 * z));
         lucide::paint(painter, chev, Lucide::ChevronDown, color);
     }
     // The name and the description, centred between the icon and the edit action.

@@ -1,8 +1,8 @@
-//! The main menu overlay: it opens, closes and reopens cleanly. The menu it replaces kept a
-//! floating sub-level that could open once and then stop answering; this locks the new overlay's
-//! open / close / reopen behaviour so a regression is caught here and by the focused CI job.
+//! The main menu overlay: it opens, closes and reopens; on a 360 pt phone the panel stays inside the
+//! screen and its rows never stack over each other; and a section (File) opens again and again —
+//! the part the old floating-submenu menu got wrong.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Shape, Vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, Vec2};
 use figcraft_engine::Session;
 
 use crate::layers_drag_tests::Ui;
@@ -14,16 +14,54 @@ fn shapes(u: &mut Ui) -> Vec<Shape> {
 
 fn click(u: &mut Ui, p: Pos2) {
     for pressed in [true, false] {
-        u.frame(vec![
-            Event::PointerMoved(p),
-            Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE },
-        ]);
+        u.frame(vec![Event::PointerMoved(p), Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
     }
+    u.frame(vec![]);
+}
+
+fn escape(u: &mut Ui) {
+    u.frame(vec![Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
     u.frame(vec![]);
 }
 
 fn shows(shown: &[(String, Pos2, Vec2)], text: &str) -> bool {
     shown.iter().any(|(t, ..)| t == text)
+}
+
+/// The centre of `text` where `pick` says (the section column's labels share names with command
+/// labels elsewhere, so callers say which one they mean).
+fn center_of(shown: &[(String, Pos2, Vec2)], text: &str, pick: impl Fn(Pos2) -> bool) -> Pos2 {
+    shown
+        .iter()
+        .find(|(t, p, size)| t == text && pick(*p + *size / 2.0))
+        .map_or_else(|| panic!("no text {text:?} in the panel"), |(_, p, size)| *p + *size / 2.0)
+}
+
+fn open(u: &mut Ui) {
+    u.app.ui.main_menu = true;
+    u.frame(vec![]);
+}
+
+/// The section column's chip: inside the panel and left of the screen's middle. The panel filter
+/// matters — the layers rail behind the modal also has a "File" tab, and picking that (outside
+/// the panel) dismisses the menu instead of selecting the section.
+fn section_center(u: &mut Ui, label: &str) -> Pos2 {
+    let panel = panel_rect(u);
+    let shown: Vec<_> = texts(&shapes(u))
+        .into_iter()
+        .filter(|(_, p, size)| {
+            let c = *p + *size / 2.0;
+            panel.contains(c) && c.x < u.screen.x / 2.0
+        })
+        .collect();
+    center_of(&shown, label, |_| true)
+}
+
+/// The panel's rect on `u`'s screen: the content the overlay sizes to plus its 12 pt padding.
+fn panel_rect(u: &Ui) -> Rect {
+    let w = (u.screen.x - 48.0).clamp(240.0, 700.0);
+    let h = (u.screen.y - 48.0).clamp(240.0, 680.0);
+    Rect::from_center_size(Pos2::new(u.screen.x / 2.0, u.screen.y / 2.0), Vec2::new(w + 24.0, h + 24.0))
 }
 
 #[test]
@@ -32,26 +70,83 @@ fn the_main_menu_opens_closes_and_reopens() {
     u.frame(vec![]);
 
     // Open: the overlay is up, with its title and the sections down the left.
-    u.app.ui.main_menu = true;
-    u.frame(vec![]);
+    open(&mut u);
     let shown = texts(&shapes(&mut u));
-    assert!(shows(&shown, "Menu"), "the overlay opens with its title");
+    assert!(shows(&shown, "Main Menu"), "the overlay opens with its title");
     assert!(shows(&shown, "File"), "the sections list shows");
+    assert!(shows(&shown, "New design file"), "the File section's options show on the right");
 
     // Picking a section keeps the menu open and shows that section's options on the right.
-    let edit = shown.into_iter().find(|(t, ..)| t == "Edit").map(|(_, p, size)| p + size / 2.0);
-    click(&mut u, edit.expect("the Edit section"));
+    let edit = section_center(&mut u, "Edit");
+    click(&mut u, edit);
     assert!(u.app.ui.main_menu, "picking a section keeps the menu open");
+    let shown = texts(&shapes(&mut u));
+    assert!(shows(&shown, "Undo"), "the Edit section's options show");
 
     // Close with Escape.
-    u.frame(vec![Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
-    u.frame(vec![]);
+    escape(&mut u);
     assert!(!u.app.ui.main_menu, "Escape closes the menu");
 
     // Reopen: it comes back whole, ready to use again — the part the old menu got wrong.
-    u.app.ui.main_menu = true;
-    u.frame(vec![]);
+    open(&mut u);
     let shown = texts(&shapes(&mut u));
-    assert!(shows(&shown, "Menu"), "the menu reopens");
+    assert!(shows(&shown, "Main Menu"), "the menu reopens");
     assert!(shows(&shown, "File"), "and its sections are there again");
+}
+
+#[test]
+fn the_main_menu_fits_a_360_wide_screen_without_rows_overlapping() {
+    let mut u = Ui::new(Session::new());
+    u.screen = Vec2::new(360.0, 740.0);
+    u.frame(vec![]);
+    open(&mut u);
+
+    let panel = panel_rect(&u);
+    let shown: Vec<_> = texts(&shapes(&mut u)).into_iter().filter(|(_, p, size)| panel.contains(*p + *size / 2.0)).collect();
+    assert!(shows(&shown, "File"), "the panel's texts are laid out");
+    // Every word of the panel is inside the 360 pt screen: nothing spills off its edges.
+    for (t, p, size) in &shown {
+        assert!(p.x >= -0.5 && p.x + size.x <= 360.5, "{t:?} spans {:?}..{:?}: it runs off the 360 pt screen", p.x, p.x + size.x);
+        let c = *p + *size / 2.0;
+        assert!(c.y > 0.0 && c.y < 740.0, "{t:?} is off the screen");
+    }
+    // No two texts of the two columns overlap: the cards are laid out one under the other.
+    for i in 0..shown.len() {
+        for j in i + 1..shown.len() {
+            let (a, pa, sa) = &shown[i];
+            let (b, pb, sb) = &shown[j];
+            let ax = (pa.x, pa.x + sa.x);
+            let ay = (pa.y, pa.y + sa.y);
+            let bx = (pb.x, pb.x + sb.x);
+            let by = (pb.y, pb.y + sb.y);
+            let overlap = ax.0 < bx.1 && bx.0 < ax.1 && ay.0 < by.1 && by.0 < ay.1;
+            assert!(!overlap, "{a:?} at {pa:?} overlaps {b:?} at {pb:?}");
+        }
+    }
+
+    // The View section (with its Theme group) fits the narrow column too.
+    let view = section_center(&mut u, "View");
+    click(&mut u, view);
+    let shown = texts(&shapes(&mut u));
+    assert!(shows(&shown, "Theme"), "the View section groups its theme options");
+    assert!(shows(&shown, "Follow system"), "the theme options are all there");
+}
+
+#[test]
+fn file_opens_again_and_again() {
+    let mut u = Ui::new(Session::new());
+    u.frame(vec![]);
+    open(&mut u);
+    for attempt in 0..3 {
+        // File is a section row on the left: pick it (again) and its options are shown.
+        let file = section_center(&mut u, "File");
+        click(&mut u, file);
+        assert!(u.app.ui.main_menu, "attempt {attempt}: picking File keeps the menu open");
+        let shown = texts(&shapes(&mut u));
+        assert!(shows(&shown, "New design file"), "attempt {attempt}: the File options show");
+        assert!(shows(&shown, "Save as…"), "attempt {attempt}: and the rest of its options");
+        escape(&mut u);
+        assert!(!u.app.ui.main_menu, "attempt {attempt}: Escape closes the menu");
+        open(&mut u);
+    }
 }
