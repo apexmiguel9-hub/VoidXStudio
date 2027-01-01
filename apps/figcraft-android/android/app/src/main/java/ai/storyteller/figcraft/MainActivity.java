@@ -146,8 +146,11 @@ public class MainActivity extends NativeActivity {
                 return "";
             }
             if (android.os.Build.VERSION.SDK_INT >= 30) {
+                // `ime` too: with the soft keyboard up, screen_rect is clipped above it, so the
+                // main menu's text fields (name, server, search) are never covered by the keyboard.
                 android.graphics.Insets bars = r.getInsets(
-                        android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+                        android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout()
+                                | android.view.WindowInsets.Type.ime());
                 return barras(bars.left, bars.top, bars.right, bars.bottom, d);
             }
             @SuppressWarnings("deprecation")

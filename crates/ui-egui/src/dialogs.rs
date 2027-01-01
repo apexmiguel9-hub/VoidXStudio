@@ -451,7 +451,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
 /// Preferences ▸ Interface size: a size relative to the system's display scale (100 % is the
 /// system's own), as a drop-down that takes effect at once. The browser has its own zoom, so there
 /// the row only says so.
-fn interface_size(app: &mut FigApp, ui: &mut egui::Ui, chosen: f64) {
+pub(crate) fn interface_size(app: &mut FigApp, ui: &mut egui::Ui, chosen: f64) {
     let t = Tokens::get(ui.ctx());
     if cfg!(target_arch = "wasm32") {
         ui.label(tr("Interface size"));
@@ -487,6 +487,9 @@ fn interface_size(app: &mut FigApp, ui: &mut egui::Ui, chosen: f64) {
                 rows.push(row.id);
                 if row.clicked() {
                     app.run("pref.uiScale", json!({"scale": size}));
+                    // Saved as it happens: the main menu's panel changes this too, and Android can
+                    // be killed without a clean exit.
+                    app.services.save_prefs(&app.session.prefs);
                     ui.close();
                 }
             }

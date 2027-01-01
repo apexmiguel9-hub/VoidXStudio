@@ -133,6 +133,62 @@ fn the_main_menu_fits_a_360_wide_screen_without_rows_overlapping() {
 }
 
 #[test]
+fn the_preferences_section_carries_the_whole_dialog() {
+    let mut u = Ui::new(Session::new());
+    u.frame(vec![]);
+    open(&mut u);
+
+    let prefs = section_center(&mut u, "Preferences");
+    click(&mut u, prefs);
+    assert!(u.app.ui.main_menu, "picking Preferences keeps the menu open");
+
+    // The panel's right pane scrolls, and egui paints a scroll area's content while it is within
+    // the viewport: the preferences are taller than the viewport, so what is below the fold is
+    // checked after scrolling to the bottom, as a user scrolls there.
+    let shown = texts(&shapes(&mut u));
+    for label in ["Theme", "Snap to geometry", "Snap to objects", "Keep tool selected after use"] {
+        assert!(shows(&shown, label), "the Preferences section shows {label:?}");
+    }
+    // A preference change runs and saves, and never closes the panel: the user stays to choose.
+    let checked = |u: &Ui| figcraft_engine::cmd::view::checked(&u.app.session, "view.snapGeometry").unwrap_or(false);
+    let before = checked(&u);
+    let snap = center_of(&shown, "Snap to geometry", |_| true);
+    click(&mut u, snap);
+    assert!(u.app.ui.main_menu, "changing a preference keeps the menu open");
+    assert_ne!(checked(&u), before, "the toggle ran");
+
+    // Scroll the right pane to the bottom: the dialog's fields and the grid come into view.
+    u.frame(vec![Event::PointerMoved(Pos2::new(800.0, 400.0))]);
+    for _ in 0..25 {
+        u.frame(vec![Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            source: egui::MouseWheelSource::Unknown,
+            delta: egui::vec2(0.0, -80.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        }]);
+    }
+    let shown = texts(&shapes(&mut u));
+    for label in [
+        "Scroll wheel zoom",
+        "Reduce motion",
+        "Save files automatically",
+        "Your name",
+        "Server for online sharing",
+        "Nudge amount",
+        "Interface size",
+        "Language",
+        "Board grid",
+    ] {
+        assert!(shows(&shown, label), "the scrolled Preferences section shows {label:?}");
+    }
+    // The old "Preferences…" row is gone, and Android does not offer the two the dialog had that
+    // do not apply here: starting on Home (it always does) and invite links (Windows only).
+    assert!(!shows(&shown, "Preferences…"), "the Preferences… row is gone");
+    assert!(!shows(&shown, "Start on the Home screen"), "Android always opens on Home");
+}
+
+#[test]
 fn file_opens_again_and_again() {
     let mut u = Ui::new(Session::new());
     u.frame(vec![]);

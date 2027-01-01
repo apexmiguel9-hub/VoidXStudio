@@ -490,8 +490,14 @@ fn menu_icon(id: &str) -> Icon {
 const PREF_GROUPS: &[(&str, &[&str])] = &[
     ("Theme", &["view.themeLight", "view.themeDark", "view.themeSystem"]),
     ("Snap", &["view.snapGeometry", "view.snapObjects", "view.snapPixel"]),
-    ("Editing", &["pref.keepTool", "pref.highlightHover", "pref.renameDuplicates", "pref.showDimensions", "pref.numberKeysOpacity", "pref.nudge"]),
+    ("Editing", &["pref.keepTool", "pref.highlightHover", "pref.renameDuplicates", "pref.showDimensions", "pref.numberKeysOpacity"]),
 ];
+
+/// A dim section label inside the glass panel, above the control it names.
+fn pref_label(ui: &mut Ui, t: &Tokens, label: &str) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
+    ui.painter().text(pos2(r.min.x, r.center().y), Align2::LEFT_CENTER, label, semibold(11.0), t.menu_dim);
+}
 
 /// File ▸ Open recent, inline: the recent files (greyed when gone) and Clear recent as cards
 /// under the "Open recent" header. Returns whether one ran (and opens it).
@@ -517,9 +523,17 @@ fn open_recent_inline(app: &mut FigApp, ui: &mut Ui, t: &Tokens) -> bool {
     true
 }
 
-/// The Preferences section: the Theme, Snap and Editing groups, then every remaining catalog
-/// option of the section (Preferences…). Returns true when a command ran.
+/// The Preferences section is the whole old dialog, inside the panel: the Theme, Snap and Editing
+/// groups, the toggles the dialog had beyond the menu's own, then the fields and controls — your
+/// name, the sharing server, the nudge amounts, the interface size, the language — and the board
+/// grid as its own sub-section. Every change is saved as it happens: Android can be killed without
+/// a clean exit. Not offered: "Start on the Home screen" (Android always opens on Home) and "Open
+/// invite links" (Windows only). The old "Preferences…" row goes away with this section — nothing
+/// the dialog had is missing. A preference change never closes the panel: the user stays to keep
+/// choosing.
 fn preferences_section(app: &mut FigApp, ui: &mut Ui, t: &Tokens) -> bool {
+    // The panel is dark glass in both themes: egui's widgets read their ink from the visuals.
+    ui.visuals_mut().override_text_color = Some(t.menu_text);
     let mut clicked: Option<&'static str> = None;
     for (g, ids) in PREF_GROUPS {
         let full = format!("Preferences/{g}");
@@ -551,18 +565,102 @@ fn preferences_section(app: &mut FigApp, ui: &mut Ui, t: &Tokens) -> bool {
         }
         ui.add_space(4.0);
     }
-    for m in MENU.iter().filter(|m| m.menu == "Preferences" && m.label != SEP) {
+    if let Some(id) = clicked {
+        invoke(app, id);
+        app.services.save_prefs(&app.session.prefs);
+    }
+    // The dialog's toggles that are not menu items of their own.
+    let mut toggles: Vec<(&str, &str)> = vec![("pref.scrollWheelZoom", tr("Scroll wheel zoom")), ("pref.reduceMotion", tr("Reduce motion"))];
+    if !cfg!(target_arch = "wasm32") {
+        toggles.push(("pref.autoSave", tr("Save files automatically")));
+    }
+    for (id, label) in toggles {
+        if menu_card(ui, label, menu_icon(id), available(id), figcraft_engine::cmd::view::checked(&app.session, id), t) {
+            invoke(app, id);
+            app.services.save_prefs(&app.session.prefs);
+        }
+    }
+    ui.add_space(6.0);
+    // Your name, shown as the live dialogs show it; the field saves as it is committed.
+    pref_label(ui, t, tr("Your name"));
+    crate::live::name_field(app, ui, Id::unique("pref_panel_name"), ui.available_width());
+    ui.add_space(6.0);
+    // Where Share ▸ Online keeps files and join codes are asked for; no key here (they are text).
+    pref_label(ui, t, tr("Server for online sharing"));
+    if let Some(url) = crate::widgets::text_field_named(
+        ui,
+        Id::unique("pref_panel_server"),
+        &app.session.prefs.publish_server,
+        ui.available_width(),
+        tr("Server for online sharing"),
+    ) {
+        app.run("pref.publishServer", json!({"url": url}));
+        app.services.save_prefs(&app.session.prefs);
+    }
+    let usual = app.session.prefs.publish_server == figcraft_engine::live::DEFAULT_SERVER;
+    ui.horizontal(|ui| {
+        if crate::widgets::button(ui, tr("Reset"), false, !usual).on_hover_text(tr("Back to the FigCraft server")).clicked() {
+            app.run("pref.publishServer", json!({}));
+            app.services.save_prefs(&app.session.prefs);
+        }
+    });
+    if app.session.prefs.publish_server.is_empty() {
+        ui.label(tr("Online sharing is off: files are shared on the local network only."));
+    }
+    ui.add_space(6.0);
+    // The nudge amounts, as the dialog's two fields.
+    pref_label(ui, t, tr("Nudge amount"));
+    let mut small = app.session.prefs.nudge_small;
+    let mut big = app.session.prefs.nudge_big;
+    ui.horizontal(|ui| {
+        let a = ui.add(egui::DragValue::new(&mut small).range(0.1..=100.0));
+        let b = ui.add(egui::DragValue::new(&mut big).range(1.0..=1000.0));
+        if a.changed() || b.changed() {
+            app.run("pref.nudge", json!({"small": small, "big": big}));
+            app.services.save_prefs(&app.session.prefs);
+        }
+    });
+    ui.add_space(6.0);
+    // The interface size, and the language.
+    crate::dialogs::interface_size(app, ui, app.session.prefs.ui_scale);
+    ui.add_space(6.0);
+    pref_label(ui, t, tr("Language"));
+    let mut pick: Option<&str> = None;
+    {
+        let langs = || {
+            [("system", tr("System"))].into_iter().chain(i18n::languages().iter().filter(|l| crate::cjk::can_show(l.code)).map(|l| (l.code, l.name)))
+        };
+        let on = |code: &str| app.session.prefs.language.eq_ignore_ascii_case(code);
+        let selected = langs().find(|(code, _)| on(code)).map_or(tr("System"), |(_, name)| name);
+        let resp = crate::widgets::dropdown(ui, selected, ui.available_width(), None);
+        crate::right::menu_popup(&resp).show(|ui| {
+            for (code, name) in langs() {
+                if crate::right::menu_check(ui, on(code), name, "") {
+                    pick = Some(code);
+                    ui.close();
+                }
+            }
+        });
+    }
+    if let Some(code) = pick {
+        app.run("pref.language", json!({"language": code}));
+        app.services.save_prefs(&app.session.prefs);
+        ui.ctx().request_repaint();
+    }
+    ui.add_space(6.0);
+    // The board grid, as its own sub-section (the board bar's own settings, header included).
+    crate::canvas::board_bar::grid_settings(app, ui);
+    // The catalog's remaining Preferences items: none left — "Preferences…" and "Nudge amount…"
+    // are the whole dialog above, inline. The loop stays for whatever a later catalog adds.
+    for m in MENU.iter().filter(|m| m.menu == "Preferences" && m.label != SEP && m.id != "app.preferences" && m.id != "pref.nudge") {
         if PREF_GROUPS.iter().any(|(_, ids)| ids.contains(&m.id)) {
             continue;
         }
         let label = i18n::menu_item(m.id, m.label);
         if menu_card(ui, &label, menu_icon(m.id), available(m.id), None, t) {
-            clicked = Some(m.id);
+            invoke(app, m.id);
+            app.services.save_prefs(&app.session.prefs);
         }
-    }
-    if let Some(id) = clicked {
-        invoke(app, id);
-        return true;
     }
     false
 }
