@@ -282,10 +282,11 @@ fn in_project_workspace(app: &FigApp) -> bool {
 fn main_menu_section_key() -> Id {
     Id::unique("main_menu_section")
 }
-fn main_menu_expanded_key() -> Id {
-    Id::unique("main_menu_expanded")
+fn main_menu_group_key() -> Id {
+    Id::unique("main_menu_group")
 }
-fn main_menu_search_key() -> Id {
+/// The search field's text key: the field writes it as it is typed, and the tests set it directly.
+pub(crate) fn main_menu_search_key() -> Id {
     Id::unique("main_menu_search")
 }
 
@@ -300,22 +301,32 @@ fn glass() -> Color32 {
     Color32::from_rgba_unmultiplied(0x0B, 0x14, 0x26, 216)
 }
 
-/// Whether sub-level `full` is folded shut (sub-levels start open, as in the design).
-fn is_collapsed(ui: &Ui, full: &str) -> bool {
-    ui.data(|d| d.get_temp::<Vec<String>>(main_menu_expanded_key())).is_some_and(|v| v.iter().any(|x| x == full))
+/// Whether sub-level `full` shows its options: the state the user last toggled it to, or
+/// `default_open`. The Preferences groups start open (they are the section's substance); the
+/// other sections' sub-levels start folded, so a label that lives in two places — "Flatten" in
+/// Object and in Boolean groups — is never seen twice at once.
+fn group_open(ui: &Ui, full: &str, default_open: bool) -> bool {
+    ui.data(|d| d.get_temp::<Vec<(String, bool)>>(main_menu_group_key()))
+        .and_then(|v| v.into_iter().find(|(f, _)| f == full).map(|(_, o)| o))
+        .unwrap_or(default_open)
 }
 
-fn toggle_collapsed(ui: &Ui, full: &str) {
+fn toggle_group(ui: &Ui, full: &str, default_open: bool) {
+    let now = group_open(ui, full, default_open);
     ui.data_mut(|d| {
-        let mut v = d.get_temp::<Vec<String>>(main_menu_expanded_key()).unwrap_or_default();
-        match v.iter().position(|x| x == full) {
-            Some(at) => {
-                v.remove(at);
-            }
-            None => v.push(full.to_string()),
+        let mut v = d.get_temp::<Vec<(String, bool)>>(main_menu_group_key()).unwrap_or_default();
+        match v.iter().position(|(f, _)| f == full) {
+            Some(at) => v[at].1 = !now,
+            None => v.push((full.to_string(), !now)),
         }
-        d.insert_temp(main_menu_expanded_key(), v);
+        d.insert_temp(main_menu_group_key(), v);
     });
+}
+
+/// The catalog gives both flattens the same label ("Flatten"); the menu names the boolean one by
+/// its group so the two rows never read as duplicates.
+fn distinct_label(id: &str, label: &str) -> String {
+    if id == "bool.flatten" { format!("{label} ({})", tr("Boolean groups")) } else { label.to_string() }
 }
 
 /// A sub-level's header inside the right pane: its label and a chevron (up while the options show,
@@ -537,7 +548,8 @@ fn preferences_section(app: &mut FigApp, ui: &mut Ui, t: &Tokens) -> bool {
     let mut clicked: Option<&'static str> = None;
     for (g, ids) in PREF_GROUPS {
         let full = format!("Preferences/{g}");
-        let open = !is_collapsed(ui, &full);
+        // The Preferences groups start open: they are the section's substance.
+        let open = group_open(ui, &full, true);
         // The group names, written out so the i18n catalog test sees the keys used as literals.
         let glabel = match *g {
             "Theme" => tr("Theme"),
@@ -545,7 +557,7 @@ fn preferences_section(app: &mut FigApp, ui: &mut Ui, t: &Tokens) -> bool {
             _ => tr("Editing"),
         };
         if group_header(ui, glabel, open, t) {
-            toggle_collapsed(ui, &full);
+            toggle_group(ui, &full, true);
         }
         if !open {
             continue;
@@ -687,7 +699,7 @@ fn menu_search(app: &mut FigApp, ui: &mut Ui, query: &str, t: &Tokens) -> bool {
         }
         let enabled = available(m.id) && !(m.id == "window.new" && ui.ctx().embed_viewports());
         let checked = figcraft_engine::cmd::view::checked(&app.session, m.id);
-        if menu_card(ui, &label, menu_icon(m.id), enabled, checked, t) {
+        if menu_card(ui, &distinct_label(m.id, &label), menu_icon(m.id), enabled, checked, t) {
             clicked = Some(m.id);
         }
     }
@@ -732,9 +744,9 @@ fn menu_section(app: &mut FigApp, ui: &mut Ui, section: &str, t: &Tokens) -> boo
             let label = i18n::menu_item(m.id, m.label);
             if m.id == "file.openRecent" {
                 let full = format!("{section}/@recent");
-                let open = !is_collapsed(ui, &full);
+                let open = group_open(ui, &full, false);
                 if group_header(ui, &label, open, t) {
-                    toggle_collapsed(ui, &full);
+                    toggle_group(ui, &full, false);
                 }
                 if open && open_recent_inline(app, ui, t) {
                     return true;
@@ -752,15 +764,18 @@ fn menu_section(app: &mut FigApp, ui: &mut Ui, section: &str, t: &Tokens) -> boo
                 continue;
             }
             shown.push(sub.clone());
+            // Theme lives only in Preferences now, not under View.
+            if sub == "Theme" {
+                continue;
+            }
             let full = format!("{section}/{sub}");
-            let open = !is_collapsed(ui, &full);
+            let open = group_open(ui, &full, false);
             if group_header(ui, tr(&sub), open, t) {
-                toggle_collapsed(ui, &full);
+                toggle_group(ui, &full, false);
             }
             if !open {
                 continue;
             }
-            let theme = sub == "Theme";
             for sm in MENU.iter().filter(|x| x.menu == full) {
                 if sm.label == SEP {
                     continue;
@@ -769,13 +784,8 @@ fn menu_section(app: &mut FigApp, ui: &mut Ui, section: &str, t: &Tokens) -> boo
                     continue;
                 }
                 let enabled = available(sm.id) && !(sm.id == "window.new" && ui.ctx().embed_viewports());
-                let label = i18n::menu_item(sm.id, sm.label);
-                let res = if theme {
-                    menu_choice(ui, &label, enabled, theme_choice(&app.session, sm.id) == Some(true), t)
-                } else {
-                    menu_card(ui, &label, menu_icon(sm.id), enabled, figcraft_engine::cmd::view::checked(&app.session, sm.id), t)
-                };
-                if res {
+                let label = distinct_label(sm.id, &i18n::menu_item(sm.id, sm.label));
+                if menu_card(ui, &label, menu_icon(sm.id), enabled, figcraft_engine::cmd::view::checked(&app.session, sm.id), t) {
                     clicked = Some(sm.id);
                 }
             }
@@ -1051,7 +1061,7 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
             forget_tree(ctx, main_menu_id());
             ctx.data_mut(|d| {
                 d.remove::<String>(main_menu_section_key());
-                d.remove::<Vec<String>>(main_menu_expanded_key());
+                d.remove::<Vec<(String, bool)>>(main_menu_group_key());
                 d.remove::<String>(main_menu_search_key());
             });
         }

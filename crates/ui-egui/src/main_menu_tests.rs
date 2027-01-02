@@ -124,12 +124,36 @@ fn the_main_menu_fits_a_360_wide_screen_without_rows_overlapping() {
         }
     }
 
-    // The View section (with its Theme group) fits the narrow column too.
+    // The View section fits the narrow column too, with Theme moved out of it.
     let view = section_center(&mut u, "View");
     click(&mut u, view);
     let shown = texts(&shapes(&mut u));
-    assert!(shows(&shown, "Theme"), "the View section groups its theme options");
-    assert!(shows(&shown, "Follow system"), "the theme options are all there");
+    assert!(shows(&shown, "Rulers"), "the View section shows its own options");
+    assert!(!shows(&shown, "Theme"), "Theme is not under View any more — it lives in Preferences");
+}
+
+#[test]
+fn the_object_section_keeps_one_flatten_and_the_search_names_both() {
+    let mut u = Ui::new(Session::new());
+    u.frame(vec![]);
+    open(&mut u);
+
+    let object = section_center(&mut u, "Object");
+    click(&mut u, object);
+    let shown = texts(&shapes(&mut u));
+    // The Object section's own Flatten (vector.flatten) shows; the boolean one lives folded inside
+    // "Boolean groups", so "Flatten" is not seen twice at once.
+    assert_eq!(shown.iter().filter(|(t, ..)| t == "Flatten").count(), 1, "one Flatten until the group opens");
+    assert!(shows(&shown, "Boolean groups"), "the Boolean groups header shows, folded");
+    assert!(!shown.iter().any(|(t, ..)| t.starts_with("Flatten (")), "the boolean Flatten is folded away");
+
+    // The search names both flattens distinctly — the boolean one by its group, so the two rows
+    // never read as duplicates (the same name the group's row carries once opened).
+    u.ctx.data_mut(|d| d.insert_temp(crate::menus::main_menu_search_key(), "Flatten".to_string()));
+    u.frame(vec![]);
+    let shown = texts(&shapes(&mut u));
+    assert!(shows(&shown, "Flatten"), "the vector Flatten in the search");
+    assert!(shown.iter().any(|(t, ..)| t.starts_with("Flatten (")), "the boolean Flatten is named by its group");
 }
 
 #[test]
