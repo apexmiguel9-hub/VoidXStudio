@@ -25,7 +25,7 @@ pub(crate) use palette::{ActionRow, command_sections, palette_sections, recent_r
 pub use palette::{PaletteTab, set_palette, toggle_palette};
 pub use select_layer::open_select_layer;
 use select_layer::{SELECT_LAYER, select_layer_ask_id, select_layer_menu};
-use tree::{At, menu_frame, menu_width, set_open};
+use tree::set_open;
 pub(crate) use tree::{forget_tree, item, separator, submenu};
 
 /// Commands the UI layer implements itself (dialogs and platform actions).
@@ -1198,75 +1198,93 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
         if !has_sel && app.session.ds().is_ok_and(|d| d.selected_guide().is_some()) {
             entries.splice(0..0, [(tr("Remove guide"), "guide.remove"), ("-", "")]);
         }
-        // Anchor clamped BEFORE layout: the menu never lands partly off screen and egui never
-        // has to slide a laid-out panel after the fact — a panel moved after layout is where
-        // taps land outside the row the user saw (the old main menu's bug). Rows are 28 px and a
-        // separator 9, so the panel's height is known before drawing it; on Android menu_frame's
-        // ScrollArea caps it at the screen height. The keyboard path's select-layer rows sit on
-        // top of these; constrain stays as the safety net there.
+        // The glass panel: the same dark-blue glass as the main menu, tall icon rows, and the
+        // "Copy as" submenu opened inline inside the panel (no floating Area). The anchor is
+        // clamped BEFORE layout — the panel never lands partly off screen, never covers the header
+        // (the tab bar), and is never slid after layout (a panel moved after layout is where taps
+        // land outside the row the user saw). The rows are 40 px cards 4 px apart and a separator
+        // 9, and the open "Copy as" accordion's four rows count too, so the panel's height is
+        // known before it is drawn and the ScrollArea only ever caps it at the screen.
         let screen = ctx.content_rect();
-        let at = At { root: ctx_menu_id(), path: String::new() };
-        let w = menu_width(ctx, &at).min(screen.width() - 16.0);
+        let header = crate::tabs::HEIGHT + 8.0;
+        let copy_as_open = ctx_copy_as_open(ctx);
+        let w = 280.0f32.min((screen.width() - 16.0).max(200.0));
         let rows = entries.iter().filter(|(label, _)| *label != "-").count() as f32;
         let seps = entries.iter().filter(|(label, _)| *label == "-").count() as f32;
-        let panel_h = 16.0 + (rows * 28.0 + seps * 9.0).min(screen.height() - 24.0);
+        let accordion = if copy_as_open { COPY_AS_ITEMS * 44.0 } else { 0.0 };
+        let panel_h = 16.0 + (rows * 44.0 + seps * 9.0 + accordion).min((screen.height() - header - 16.0).max(120.0));
         let px = pos.x.clamp(screen.min.x + 8.0, (screen.max.x - 8.0 - w).max(screen.min.x + 8.0));
-        let py = pos.y.clamp(screen.min.y + 8.0, (screen.max.y - 8.0 - panel_h).max(screen.min.y + 8.0));
+        let top = (screen.min.y + header).max(screen.min.y + 8.0);
+        let py = pos.y.clamp(top, (screen.max.y - 8.0 - panel_h).max(top));
         // The Area's first frame measures itself at the style's default size (600x400), and a
         // ScrollArea reports its viewport — not its content — as the minimum size: without an
-        // explicit size the panel would clip at ~384 px and the rows below it would sit outside
-        // the panel's layer (taps there close the menu instead of running the row). The size is
-        // known before layout — the same rows and separators the clamp above counts.
+        // explicit size the panel would clip and the rows below the clip would sit outside the
+        // panel's layer (taps there close the menu instead of running the row).
         let area = egui::Area::new(ctx_menu_id())
             .fixed_pos(pos2(px, py))
             .default_size(vec2(w + 16.0, panel_h + 16.0))
             .order(egui::Order::Foreground)
             .constrain(true)
             .show(ctx, |ui| {
-                menu_frame(ui, &t, at, |ui| {
-                    if select_layer_menu(app, ui, pos, &t) {
-                        close = true;
-                    }
-                    for (label, id) in &entries {
-                        if *label == "-" {
-                            separator(ui);
-                            continue;
-                        }
-                        if *id == COPY_AS {
-                            let copy_items = [
-                                (tr("Copy as CSS"), "edit.copyAsCss"),
-                                (tr("Copy as SVG"), "edit.copyAsSvg"),
-                                (tr("Copy as PNG"), "edit.copyAsPng"),
-                                (&*copy_link, "edit.copyLink"),
-                            ];
-                            let picked = submenu(ui, COPY_AS, label, &t, |ui| {
-                                let mut picked = None;
-                                for (label, id) in copy_items {
-                                    let sc = crate::shortcuts::shortcut(id).unwrap_or("");
-                                    if item(ui, label, sc, available(id), false, &t) {
-                                        picked = Some(id);
-                                    }
-                                }
-                                picked
-                            });
-                            if let Some(id) = picked {
-                                invoke(app, id);
+                egui::Frame::NONE
+                    .fill(glass())
+                    .corner_radius(CornerRadius::same(16))
+                    .inner_margin(egui::Margin::same(8))
+                    .shadow(egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(110) })
+                    .show(ui, |ui| {
+                        ui.set_width(w);
+                        // The glass is dark in both themes: egui's widgets read their ink from the
+                        // visuals, so the rows stay legible on the light theme too.
+                        ui.visuals_mut().override_text_color = Some(t.menu_text);
+                        let max_h = (screen.height() - header - 16.0).max(120.0);
+                        egui::ScrollArea::vertical().id_salt("ctx_menu_scroll").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+                            ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
+                            if select_layer_menu(app, ui, pos, &t) {
                                 close = true;
                             }
-                            continue;
-                        }
-                        let sc = crate::shortcuts::shortcut(id).unwrap_or("");
-                        if item(ui, label, sc, available(id), false, &t) {
-                            if *id == "edit.paste" {
-                                let p = app.to_page(pos);
-                                paste(app, None, Some((p.x, p.y)));
-                            } else {
-                                invoke(app, id);
+                            for (label, id) in &entries {
+                                if *label == "-" {
+                                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
+                                    ui.painter().rect_filled(
+                                        Rect::from_center_size(r.center(), vec2((r.width() - 24.0).max(0.0), 1.0)),
+                                        0.0,
+                                        Color32::from_white_alpha(30),
+                                    );
+                                    continue;
+                                }
+                                if *id == COPY_AS {
+                                    // The submenu opens inline, under its own row, in the panel.
+                                    if group_header(ui, label, copy_as_open, &t) {
+                                        ctx.data_mut(|d| d.insert_temp(ctx_copy_as_key(), !copy_as_open));
+                                    }
+                                    if ctx_copy_as_open(ctx) {
+                                        for (clabel, cid) in [
+                                            (tr("Copy as CSS"), "edit.copyAsCss"),
+                                            (tr("Copy as SVG"), "edit.copyAsSvg"),
+                                            (tr("Copy as PNG"), "edit.copyAsPng"),
+                                            (&*copy_link, "edit.copyLink"),
+                                        ] {
+                                            if menu_card(ui, clabel, menu_icon(cid), available(cid), None, &t) {
+                                                invoke(app, cid);
+                                                close = true;
+                                            }
+                                        }
+                                    }
+                                    continue;
+                                }
+                                let checked = figcraft_engine::cmd::view::checked(&app.session, id);
+                                if menu_card(ui, label, menu_icon(id), available(id), checked, &t) {
+                                    if *id == "edit.paste" {
+                                        let p = app.to_page(pos);
+                                        paste(app, None, Some((p.x, p.y)));
+                                    } else {
+                                        invoke(app, id);
+                                    }
+                                    close = true;
+                                }
                             }
-                            close = true;
-                        }
-                    }
-                });
+                        });
+                    });
             });
         // The press of a tap that opened the menu (press and release in one frame) is spared.
         let fresh = !std::mem::replace(&mut app.ui.context_menu_shown, true);
@@ -1280,14 +1298,26 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
         if close || escape || clicked_outside {
             app.ui.context_menu = None;
             app.ui.context_menu_ignore_release = false;
+            ctx.data_mut(|d| d.remove::<bool>(ctx_copy_as_key()));
             forget_tree(ctx, ctx_menu_id());
         }
     } else {
         app.ui.context_menu_shown = false;
+        ctx.data_mut(|d| d.remove::<bool>(ctx_copy_as_key()));
     }
     crate::colorpicker::show(app, ctx);
     palette(app, ctx);
 }
 
-/// The context menu's Copy as submenu: its key in the tree, and the marker row in the entries.
+/// The context menu's Copy as submenu: its marker row in the entries, and how many rows it opens
+/// inline (the panel's pre-layout height counts them while it is open).
 const COPY_AS: &str = "Copy as";
+const COPY_AS_ITEMS: f32 = 4.0;
+
+/// The context menu's "Copy as" accordion state — inline, inside the panel — for one episode.
+fn ctx_copy_as_key() -> Id {
+    Id::unique("ctx_copy_as_open")
+}
+fn ctx_copy_as_open(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(ctx_copy_as_key()).unwrap_or(false))
+}
