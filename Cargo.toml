@@ -67,7 +67,8 @@ regex = "1.13"
 log = "0.4"
 same-file = "1.0.6"
 # All date/time conversion goes through chrono (no hand-rolled calendar code beyond the 400-year range extension; AGENTS.md).
-chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+# "clock": the recovery dialog shows each copy's local time (chrono::Local), never a hand-rolled offset.
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
 proptest = "1"
 imbl = { version = "7", features = ["serde"] }
 postcard = { version = "1", default-features = false, features = ["alloc"] }

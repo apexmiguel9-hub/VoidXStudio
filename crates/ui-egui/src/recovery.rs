@@ -35,6 +35,9 @@ pub struct RecoveryCopy {
     pub figcraft: PathBuf,
     /// The JSON sidecar.
     pub meta: PathBuf,
+    /// When the copy was written (epoch seconds, from the sidecar's `when`); 0 when the sidecar
+    /// is missing or unreadable.
+    pub when: u64,
 }
 
 /// A document's copy that is due: what [`collect`] found and [`write_job`] writes.
@@ -64,7 +67,13 @@ fn now_secs() -> u64 {
 
 /// The recovery offer's explanation, in the UI language.
 pub fn offer_text() -> String {
-    crate::i18n::tr("FigCraft closed before some work was saved. Restore it as a new file?").to_string()
+    crate::i18n::tr("VoidXStudio closed before some work was saved. Restore it as a new file?").to_string()
+}
+
+/// The delete confirmation's question, in the UI language. The dialog is Android's, but the text
+/// lives here — like [`offer_text`] — so the i18n catalog scanner sees the key.
+pub fn confirm_delete_text() -> String {
+    crate::i18n::tr("Delete this copy?").to_string()
 }
 
 /// Write `bytes` to `path` atomically — a temp file renamed over it — creating the folder.
@@ -143,7 +152,7 @@ pub fn write_copies(dir: &Path, run: &str, session: &Session) {
         .ok();
 }
 
-fn read_meta(meta: &Path) -> (u64, String, Option<String>) {
+fn read_meta(meta: &Path) -> (u64, String, Option<String>, u64) {
     std::fs::read_to_string(meta)
         .ok()
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
@@ -152,9 +161,17 @@ fn read_meta(meta: &Path) -> (u64, String, Option<String>) {
                 v.get("uid").and_then(|u| u.as_u64()).unwrap_or(0),
                 v.get("name").and_then(|n| n.as_str()).unwrap_or("design").to_string(),
                 v.get("source").and_then(|s| s.as_str()).map(str::to_string),
+                v.get("when").and_then(|w| w.as_u64()).unwrap_or(0),
             )
         })
-        .unwrap_or((0, "design".to_string(), None))
+        .unwrap_or((0, "design".to_string(), None, 0))
+}
+
+/// A copy's time as a local clock time ("08:31"): what the offer's row shows beside the name.
+/// The conversion goes through chrono's local timezone (AGENTS.md: no hand-rolled calendar code).
+pub fn format_when(when: u64) -> String {
+    chrono::DateTime::from_timestamp(i64::try_from(when).unwrap_or(0), 0)
+        .map_or_else(String::new, |d| d.with_timezone(&chrono::Local).format("%H:%M").to_string())
 }
 
 /// The copies left by earlier runs — every run folder except this one — by name.
@@ -175,8 +192,8 @@ pub fn pending(dir: &Path, run: &str) -> Vec<RecoveryCopy> {
             }
             let stem = fig.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let meta = run_dir.join(format!("{stem}.json"));
-            let (uid, name, source) = read_meta(&meta);
-            out.push(RecoveryCopy { run: run_name.clone(), uid, name, source, figcraft: fig, meta });
+            let (uid, name, source, when) = read_meta(&meta);
+            out.push(RecoveryCopy { run: run_name.clone(), uid, name, source, figcraft: fig, meta, when });
         }
     }
     out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
@@ -302,6 +319,19 @@ mod tests {
         assert_eq!(listed.len(), 1, "only the earlier run's copy is pending");
         assert_eq!(listed[0].run, "run-old");
         assert_eq!(listed[0].uid, uid);
+        assert!(listed[0].when > 0, "the sidecar's time is surfaced for the row");
+    }
+
+    #[test]
+    fn format_when_renders_a_clock_time() {
+        // The shape is all a test can assert: the clock time itself depends on the device's
+        // timezone, and the conversion goes through chrono (AGENTS.md).
+        let s = format_when(1_735_840_260);
+        let (h, m) = s.split_once(':').unwrap_or(("?", "?"));
+        assert_eq!(h.len(), 2, "{s} is not HH:MM");
+        assert_eq!(m.len(), 2, "{s} is not HH:MM");
+        assert!(h.parse::<u8>().is_ok() && m.parse::<u8>().is_ok(), "{s} is not HH:MM");
+        assert_eq!(format_when(0).len(), 5, "the epoch still renders a clock time");
     }
 
     #[test]

@@ -54,6 +54,36 @@ pub struct App {
     recovery: Vec<figcraft_ui_egui::recovery::RecoveryCopy>,
     recovery_scanned: bool,
     recovery_dismissed: bool,
+    /// The copy whose delete is waiting for its confirmation (the dialog's confirm stage); it
+    /// never survives the frame that restores or discards something.
+    recovery_confirm: Option<usize>,
+}
+
+/// The red delete button: the app has no danger button, and the recovery dialog is the only place
+/// that deletes anything. Same shape, height and font as the app's own buttons.
+fn danger_button(ui: &mut egui::Ui, label: &str) -> bool {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), figcraft_ui_egui::theme::regular(11.0), egui::Color32::WHITE);
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(galley.size().x + 24.0, figcraft_ui_egui::widgets::FIELD_H),
+        egui::Sense::click(),
+    );
+    figcraft_ui_egui::a11y::button(&resp, label);
+    let fill = if resp.hovered() {
+        egui::Color32::from_rgb(0xE5, 0x39, 0x35)
+    } else {
+        egui::Color32::from_rgb(0xD3, 0x2F, 0x2F)
+    };
+    ui.painter().rect_filled(rect, egui::CornerRadius::same(5), fill);
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        label,
+        figcraft_ui_egui::theme::regular(11.0),
+        egui::Color32::WHITE,
+    );
+    resp.clicked()
 }
 
 impl App {
@@ -74,34 +104,150 @@ impl App {
     /// Offer to restore work an earlier run left unsaved: each restores as a fresh, uniquely named
     /// file (never overwriting one that exists) and opens; Delete drops only the recovery copy.
     #[cfg(target_os = "android")]
+    /// The unsaved-work offer, drawn like the app's own dialogs: the theme's panel (the dark
+    /// theme's dark blue, the light theme's light — the tokens, so the light theme is respected),
+    /// the Main Menu's header, one row per copy with its time, Restore as the app's green primary
+    /// button and Delete in red behind a confirmation stage. Nothing existing is ever touched:
+    /// Delete only removes the recovery copy.
     fn recovery_dialog(&mut self, ui: &egui::Ui) {
         if self.recovery.is_empty() || self.recovery_dismissed {
             return;
         }
+        use figcraft_ui_egui::i18n::tr;
+        use figcraft_ui_egui::icons::{self, Icon};
+        use figcraft_ui_egui::theme::{self, Tokens};
+        use figcraft_ui_egui::widgets;
+        let t = Tokens::get(ui.ctx());
         let mut open = true;
+        let mut close_x = false;
         let mut restore = None;
         let mut discard = None;
-        egui::Window::new(figcraft_ui_egui::i18n::tr("Unsaved changes"))
+        // The confirm state lives on the App (it must survive the frame); this mirrors it for the
+        // closure, which cannot borrow `self` while it walks `self.recovery`.
+        let mut confirm = self.recovery_confirm;
+        let width = (ui.available_width() - 24.0).clamp(240.0, 380.0);
+        egui::Window::new(tr("Unsaved changes"))
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .collapsible(false)
             .resizable(false)
-            .default_width(320.0)
+            .title_bar(false)
+            .default_width(width)
+            .max_width(width)
+            .max_height((ui.available_height() - 24.0).max(160.0))
+            .vscroll(true)
+            .frame(
+                egui::Frame::NONE
+                    .fill(t.panel)
+                    .corner_radius(16)
+                    .inner_margin(egui::Margin::same(20))
+                    .shadow(egui::Shadow {
+                        offset: [0, 8],
+                        blur: 28,
+                        spread: 0,
+                        color: egui::Color32::from_black_alpha(110),
+                    }),
+            )
             .open(&mut open)
             .show(ui.ctx(), |ui| {
-                ui.label(figcraft_ui_egui::recovery::offer_text());
-                for copy in self.recovery.iter() {
+                // The header, like the Main Menu's: the title and the close (X).
+                let (top, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
+                ui.painter().text(
+                    top.min + egui::vec2(2.0, 15.0),
+                    egui::Align2::LEFT_CENTER,
+                    tr("Unsaved changes"),
+                    theme::semibold(15.0),
+                    t.text,
+                );
+                let x = egui::Rect::from_center_size(top.max - egui::vec2(15.0, 15.0), egui::vec2(30.0, 30.0));
+                let x_resp = ui.interact(x, ui.scope_id().with("recovery_x"), egui::Sense::click());
+                if x_resp.hovered() {
+                    ui.painter().rect_filled(x, egui::CornerRadius::same(8), egui::Color32::from_white_alpha(18));
+                }
+                icons::paint(
+                    ui.painter(),
+                    egui::Rect::from_center_size(x.center(), egui::vec2(15.0, 15.0)),
+                    Icon::Close,
+                    t.text,
+                );
+                if x_resp.clicked() {
+                    close_x = true;
+                }
+                if let Some(i) = confirm {
+                    // The confirmation stage: which copy, and the two buttons well apart.
+                    let Some(copy) = self.recovery.get(i) else {
+                        confirm = None; // a stale index: back to the list
+                        return;
+                    };
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new(figcraft_ui_egui::recovery::confirm_delete_text())
+                            .font(theme::semibold(13.0))
+                            .color(t.text),
+                    );
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{} · {}",
+                            copy.name,
+                            figcraft_ui_egui::recovery::format_when(copy.when)
+                        ))
+                        .font(theme::regular(11.0))
+                        .color(t.text_secondary),
+                    );
+                    ui.add_space(16.0);
                     ui.horizontal(|ui| {
-                        ui.label(&copy.name);
-                        if ui.button(figcraft_ui_egui::i18n::tr("Restore")).clicked() {
-                            restore = Some(copy.clone());
+                        if widgets::button(ui, tr("Cancel"), false, true).clicked() {
+                            confirm = None;
                         }
-                        if ui.button(figcraft_ui_egui::i18n::tr("Delete")).clicked() {
+                        ui.add_space(12.0);
+                        if danger_button(ui, tr("Delete")) {
                             discard = Some(copy.clone());
                         }
                     });
+                } else {
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new(figcraft_ui_egui::recovery::offer_text())
+                            .font(theme::regular(12.0))
+                            .color(t.text),
+                    );
+                    for (i, copy) in self.recovery.iter().enumerate() {
+                        ui.add_space(12.0);
+                        // One file per row: its name and time on a lighter surface (the theme's
+                        // field colour — navy in the dark theme, light in the light one), the two
+                        // buttons well apart on the right.
+                        egui::Frame::NONE
+                            .fill(t.field)
+                            .corner_radius(8)
+                            .inner_margin(egui::Margin::symmetric(12, 8))
+                            .show(ui, |ui| {
+                                ui.horizontal_top(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.label(egui::RichText::new(&copy.name).font(theme::semibold(13.0)).color(t.text));
+                                        ui.label(
+                                            egui::RichText::new(figcraft_ui_egui::recovery::format_when(copy.when))
+                                                .font(theme::regular(11.0))
+                                                .color(t.text_secondary),
+                                        );
+                                    });
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        // right_to_left: the first widget added lands on the right,
+                                        // so the pair reads [Restore] [Delete], green primary first.
+                                        if danger_button(ui, tr("Delete")) {
+                                            confirm = Some(i);
+                                        }
+                                        ui.add_space(8.0);
+                                        if widgets::button(ui, tr("Restore"), true, true).clicked() {
+                                            restore = Some(copy.clone());
+                                        }
+                                    });
+                                });
+                            });
+                    }
                 }
             });
-        if !open {
+        self.recovery_confirm = confirm;
+        if close_x || !open {
             self.recovery_dismissed = true;
             return;
         }
@@ -112,10 +258,12 @@ impl App {
                 self.fig.run("file.open", serde_json::json!({"path": path.to_string_lossy()}));
             }
             self.recovery.retain(|c| c.figcraft != copy.figcraft);
+            self.recovery_confirm = None;
         }
         if let Some(copy) = discard {
             figcraft_ui_egui::recovery::discard(&copy);
             self.recovery.retain(|c| c.figcraft != copy.figcraft);
+            self.recovery_confirm = None;
         }
     }
 
@@ -287,7 +435,13 @@ pub fn build(cc: &eframe::CreationContext<'_>) -> std::result::Result<Box<dyn ef
     };
     #[cfg(not(target_os = "android"))]
     let app = FigApp::new(session, services);
-    Ok(Box::new(App { fig: app, recovery: vec![], recovery_scanned: false, recovery_dismissed: false }))
+    Ok(Box::new(App {
+        fig: app,
+        recovery: vec![],
+        recovery_scanned: false,
+        recovery_dismissed: false,
+        recovery_confirm: None,
+    }))
 }
 
 /// Solo OpenGL ES.
