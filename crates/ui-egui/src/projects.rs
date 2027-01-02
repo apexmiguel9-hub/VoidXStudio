@@ -1500,6 +1500,30 @@ mod tests {
         assert!(!u.app.ui.main_menu, "and again closes it");
     }
 
+    /// Inside a project's UI Workspace, the Actions palette offers nothing that would leave the
+    /// project or save to .figcraft — the same set the main menu drops (PROJECT_WS_HIDDEN).
+    #[test]
+    fn the_workspace_palette_hides_what_would_leave_or_save_the_project() {
+        let mut u = open_project_ui(Screen::Workspace, FileKind::Ui);
+        // The Workspace edits the file's document; that link is what makes it a project's UI
+        // Workspace (in_project_workspace), so the palette drops the hidden commands.
+        u.app.ui.projects.open.as_mut().unwrap().doc = Some(DocLink { uid: 1, file_id: "file".to_string(), saved_rev: 0 });
+        let keys = |u: &Harness| -> Vec<String> {
+            crate::menus::palette_sections(&u.app, "", crate::menus::PaletteTab::All).into_iter().flat_map(|(_, rows)| rows).map(|r| r.key).collect()
+        };
+        let rows = keys(&u);
+        for hidden in
+            ["command:file.new", "command:file.open", "command:file.save", "command:file.saveAs", "command:file.close", "command:file.duplicate"]
+        {
+            assert!(!rows.contains(&hidden.to_string()), "Actions must not offer {hidden} inside a project");
+        }
+        // The Worldspace (no document in front) offers them again.
+        u.app.ui.projects.open.as_mut().unwrap().doc = None;
+        let rows = keys(&u);
+        assert!(rows.contains(&"command:file.save".to_string()), "the Worldspace offers Save");
+        assert!(rows.contains(&"command:file.new".to_string()), "the Worldspace offers New");
+    }
+
     /// Bug 4: tapping a card does not open it; only its "Editar" action does.
     #[test]
     fn only_editar_opens_a_card() {

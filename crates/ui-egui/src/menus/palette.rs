@@ -183,6 +183,13 @@ pub(crate) fn palette_sections(app: &FigApp, q: &str, tab: PaletteTab) -> Vec<(S
             let recents = app.session.prefs.recent_actions.iter().filter_map(|key| recent_row(app, key, q)).collect();
             let mut out = vec![(tr("Recents").to_string(), recents)];
             out.extend(command_sections(q));
+            // Inside a project's UI Workspace, neither the menu nor Actions offer what would leave
+            // the project or save to .figcraft — the main menu drops PROJECT_WS_HIDDEN too.
+            if super::in_project_workspace(app) {
+                for (_, rows) in out.iter_mut() {
+                    rows.retain(|row| !row.key.strip_prefix("command:").is_some_and(|id| super::PROJECT_WS_HIDDEN.contains(&id)));
+                }
+            }
             out
         }
         PaletteTab::Assets => asset_sections(app, q),
