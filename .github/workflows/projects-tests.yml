@@ -60,4 +60,4 @@ jobs:
         env:
           CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
           CRAFT_FONTS_REQUIRED: "1"
-        run: cargo test -p figcraft-ui-egui --lib -- projects::tests node_editor::tests logic::audit_tests i18n::tests main_menu_tests context_menu_tests recovery::
+        run: cargo test -p figcraft-ui-egui --lib -- projects::tests node_editor::tests logic::audit_tests i18n::tests main_menu_tests context_menu_tests recovery
