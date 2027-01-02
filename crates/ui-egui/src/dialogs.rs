@@ -115,27 +115,25 @@ pub(crate) fn floating<'a>(title: &'a str, ctx: &Context) -> egui::Window<'a> {
 pub enum AboutTab {
     #[default]
     About,
-    Contributors,
-    Models,
+    Credits,
 }
 
 impl AboutTab {
-    pub const ALL: [AboutTab; 3] = [AboutTab::About, AboutTab::Contributors, AboutTab::Models];
+    pub const ALL: [AboutTab; 2] = [AboutTab::About, AboutTab::Credits];
 
     pub fn label(self) -> &'static str {
         match self {
             AboutTab::About => tr("About"),
-            AboutTab::Contributors => tr("Contributors"),
-            AboutTab::Models => tr("Models"),
+            AboutTab::Credits => tr("Credits"),
         }
     }
 }
 
-/// The About window's width, the same on every tab (the Contributors table needs the room).
+/// The About window's width, the same on every tab.
 pub const ABOUT_WIDTH: f32 = 660.0;
 
-/// The About window's tab row, drawn like the Design / Prototype tabs of the right panel.
-/// A row of tabs (the About window's, the shortcuts panel's): the current one highlighted.
+/// A row of tabs (the About window's): the current one highlighted, drawn like the Design /
+/// Prototype tabs of the right panel.
 pub(crate) fn tab_strip<T: Copy + PartialEq>(ui: &mut egui::Ui, t: &Tokens, tabs: &[T], label: fn(T) -> &'static str, current: &mut T) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
@@ -156,7 +154,8 @@ pub(crate) fn tab_strip<T: Copy + PartialEq>(ui: &mut egui::Ui, t: &Tokens, tabs
     });
 }
 
-/// About ▸ About: the logo, version, blurb and links.
+/// About ▸ About: the icon, the wordmark, the version, and the owner's words about how the app
+/// is made.
 fn about_body(ui: &mut egui::Ui, t: &Tokens) {
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
@@ -169,15 +168,10 @@ fn about_body(ui: &mut egui::Ui, t: &Tokens) {
     });
     ui.add_space(12.0);
     ui.label(tr(
-        "Interface design and prototyping. A free, open-source, clean-room design tool written from scratch in Rust, part of the ArtCraft Crafting Apps.",
+        "The VoidXStudio icon is drawn by hand in the app itself. The code is written with AI assistance, which also helped with some designs. Part of the interface and icons come from FigCraft and open-source projects like Lucide.",
     ));
     ui.add_space(8.0);
-    ui.hyperlink_to("getartcraft.com/apps/figcraft", "https://getartcraft.com/apps/figcraft");
-    ui.hyperlink_to(tr("Join us on Discord"), "https://discord.gg/artcraft");
-    ui.add_space(8.0);
-    ui.label(
-        RichText::new(tr("Dual-licensed MIT OR Apache-2.0. Made by the ArtCraft team and community.")).color(t.text_secondary).font(regular(11.0)),
-    );
+    ui.label(RichText::new(tr("Dual-licensed MIT OR Apache-2.0.")).color(t.text_secondary).font(regular(11.0)));
 }
 
 /// Escape closes the topmost simple dialog (one without menus of its own), before the canvas's
@@ -241,8 +235,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
             ui.add_space(12.0);
             match app.ui.about_tab {
                 AboutTab::About => about_body(ui, &t),
-                AboutTab::Contributors => crate::credits::contributors_ui(ui),
-                AboutTab::Models => crate::credits::models_ui(ui),
+                AboutTab::Credits => crate::credits::credits_notice_ui(ui),
             }
         });
         if !open {

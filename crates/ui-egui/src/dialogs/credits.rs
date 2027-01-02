@@ -250,6 +250,25 @@ const NAME_MIN_W: f32 = 110.0;
 /// The narrowest a credits column can be dragged.
 const MIN_COLUMN: f32 = 28.0;
 
+/// About ▸ Credits: what VoidXStudio is built on, and who made the pieces it did not. The
+/// contributor and model tables below stay compiled but are no longer shown (the owner replaced
+/// them with this notice).
+pub fn credits_notice_ui(ui: &mut egui::Ui) {
+    let t = Tokens::get(ui.ctx());
+    ui.label(tr("VoidXStudio used FigCraft as a base. It is not affiliated with or endorsed by FigCraft or its team."));
+    ui.add_space(10.0);
+    ui.label(
+        RichText::new(
+            tr("FigCraft — Copyright (c) 2026 ArtCraft Team and the FigCraft contributors. Licensed under the MIT License or the Apache License, Version 2.0, at your option."),
+        )
+        .color(t.text_secondary),
+    );
+    ui.add_space(10.0);
+    ui.label(tr("Icons from the project screens: Lucide Contributors, ISC licence (lucide.dev)."));
+    ui.add_space(4.0);
+    ui.label(tr("Every bundled asset, its author and its licence: ATTRIBUTION.md."));
+}
+
 /// About ▸ Contributors: a name toggle, a sort, and the list as a grab bag or a table.
 pub fn contributors_ui(ui: &mut egui::Ui) {
     contributors_in(ui, CONTRIBUTORS, TOTAL_COMMITS);
