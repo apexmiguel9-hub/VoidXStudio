@@ -1,6 +1,6 @@
 use super::{
     Align2, Color32, CornerRadius, FigApp, Id, MENU, Rect, SEP, Sense, Stroke, StrokeKind, Tokens, Ui, available, i18n, invoke, json, pos2,
-    pretty_shortcut, record_recent, regular, tr, vec2,
+    record_recent, regular, tr, vec2,
 };
 
 /// The Actions palette's tab.
@@ -183,6 +183,10 @@ pub(crate) fn palette_sections(app: &FigApp, q: &str, tab: PaletteTab) -> Vec<(S
             let recents = app.session.prefs.recent_actions.iter().filter_map(|key| recent_row(app, key, q)).collect();
             let mut out = vec![(tr("Recents").to_string(), recents)];
             out.extend(command_sections(q));
+            // "Keyboard shortcuts" is out of Actions too (the polish takes the shortcut UI out).
+            for (_, rows) in out.iter_mut() {
+                rows.retain(|row| row.key != "command:help.shortcuts");
+            }
             // Inside a project's UI Workspace, neither the menu nor Actions offer what would leave
             // the project or save to .figcraft — the main menu drops PROJECT_WS_HIDDEN too.
             if super::in_project_workspace(app) {
@@ -290,7 +294,9 @@ fn matches(q: &str, label: &str, extra: &str) -> bool {
 
 /// A command's row: its label, and its shortcut as the hint.
 fn command_row(id: &str, label: String) -> ActionRow {
-    ActionRow { key: format!("command:{id}"), label, hint: crate::shortcuts::shortcut(id).map(pretty_shortcut).unwrap_or_default(), tile: None }
+    // No keyboard shortcut as the hint: the polish takes the visible shortcuts out of the menus
+    // and Actions. (Plugin and widget rows keep their type label as the hint.)
+    ActionRow { key: format!("command:{id}"), label, hint: String::new(), tile: None }
 }
 
 /// Most rows a search shows (the best matches).

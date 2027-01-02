@@ -683,7 +683,7 @@ fn menu_search(app: &mut FigApp, ui: &mut Ui, query: &str, t: &Tokens) -> bool {
     let mut clicked: Option<&'static str> = None;
     let mut hits = 0;
     for m in MENU.iter() {
-        if m.label == SEP || m.menu == "Tools" {
+        if m.label == SEP || m.menu == "Tools" || m.id == "help.shortcuts" {
             continue;
         }
         if in_project_workspace(app) && PROJECT_WS_HIDDEN.contains(&m.id) {
@@ -734,6 +734,10 @@ fn menu_section(app: &mut FigApp, ui: &mut Ui, section: &str, t: &Tokens) -> boo
     for m in MENU.iter() {
         if m.menu == section {
             if m.label == SEP {
+                continue;
+            }
+            // "Keyboard shortcuts" is out of the menus (the polish takes the shortcut UI out).
+            if m.id == "help.shortcuts" {
                 continue;
             }
             // Inside a project's UI Workspace the file/window/collab commands that would leave the
