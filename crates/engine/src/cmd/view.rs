@@ -513,9 +513,9 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         spec!("app.preferences", "Preferences", "{}", false, |s, _| ui(s, "dialog.preferences")),
         spec!("app.actions", "Actions", "{}", false, |s, _| ui(s, "palette.actions")),
-        spec!("help.shortcuts", "Keyboard shortcuts", "{}", false, |s, _| ui(s, "panel.shortcuts")),
-        spec!("help.about", "About FigCraft", "{}", false, |s, _| ui(s, "dialog.about")),
-        spec!("help.page", "Help page", "{}", false, |s, _| ui(s, "open.help")),
+        spec!("help.about", "About VoidXStudio", "{}", false, |s, _| ui(s, "dialog.about")),
+        // The Getting started tips' command: the home card's close button puts them away with it.
+        // It is out of the menus; the card itself is the only place the tips show.
         spec!(
             "help.gettingStarted",
             "Getting started",

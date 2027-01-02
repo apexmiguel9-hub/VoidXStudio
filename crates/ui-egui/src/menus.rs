@@ -95,6 +95,8 @@ pub fn invoke(app: &mut FigApp, id: &str) {
         "board.nextSticky" => {
             app.run(id, json!({"edit": true}));
         }
+        // The "Check for updates…" item is out of every menu (the owner took it out); the arm
+        // stays for the control channel, and the desktop updater's own startup check is its own.
         "help.checkForUpdates" | "app.checkForUpdates" => crate::updates_ui::check(app),
         "plugin.import" => crate::plugins_ui::import_dialog(app),
         "file.import" => app.import_dialog(false),
@@ -467,7 +469,7 @@ fn menu_icon(id: &str) -> Icon {
         "text.sizeDown" | "text.weightDown" | "text.lineHeightDown" | "text.trackingDown" => Icon::Minus,
         "text.bulletList" | "text.numberList" => Icon::ViewList,
         "text.link" => Icon::Link,
-        "help.gettingStarted" | "help.shortcuts" | "help.page" | "help.about" => Icon::Help,
+        "help.about" => Icon::Help,
         "plugins.runLast" | "plugins.manage" | "plugin.import" => Icon::Slot,
         "app.preferences" | "pref.nudge" => Icon::Adjust,
         "pref.keepTool" => Icon::Move,
@@ -683,7 +685,7 @@ fn menu_search(app: &mut FigApp, ui: &mut Ui, query: &str, t: &Tokens) -> bool {
     let mut clicked: Option<&'static str> = None;
     let mut hits = 0;
     for m in MENU.iter() {
-        if m.label == SEP || m.menu == "Tools" || m.id == "help.shortcuts" {
+        if m.label == SEP || m.menu == "Tools" {
             continue;
         }
         if in_project_workspace(app) && PROJECT_WS_HIDDEN.contains(&m.id) {
@@ -734,10 +736,6 @@ fn menu_section(app: &mut FigApp, ui: &mut Ui, section: &str, t: &Tokens) -> boo
     for m in MENU.iter() {
         if m.menu == section {
             if m.label == SEP {
-                continue;
-            }
-            // "Keyboard shortcuts" is out of the menus (the polish takes the shortcut UI out).
-            if m.id == "help.shortcuts" {
                 continue;
             }
             // Inside a project's UI Workspace the file/window/collab commands that would leave the

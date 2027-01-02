@@ -185,7 +185,6 @@ fn main_toolbar(app: &mut FigApp, ui: &mut Ui, canvas: Rect, t: &Tokens, board: 
         mode_switcher(app, ui, x, cy, t);
     }
     ui.set_clip_rect(outer_clip);
-    help_button(app, ui, canvas, rect, t);
 }
 
 /// How far the buttons of a pill `width` wide drawn at `rect` are scrolled: wider than the pill (a
@@ -334,33 +333,6 @@ fn pick_mode(app: &mut FigApp, i: usize) {
         2 => app.ui.right_tab = crate::RightTab::Prototype,
         _ => app.ui.right_tab = crate::RightTab::Inspect,
     }
-}
-
-/// The floating help button at the bottom right of the canvas.
-fn help_button(app: &mut FigApp, ui: &mut Ui, canvas: Rect, pill: Rect, t: &Tokens) {
-    let mut hr = Rect::from_center_size(pos2(canvas.max.x - 32.0, canvas.max.y - 32.0), vec2(32.0, 32.0));
-    // Above the pill when they'd overlap (a narrow window).
-    if hr.intersects(pill) {
-        hr = hr.translate(vec2(0.0, -(pill.height() + 12.0)));
-    }
-    let hresp = ui.interact(hr, ui.scope_id().with("help"), Sense::click()).tip(tr("Help and resources"));
-    ui.painter().circle_filled(hr.center() + vec2(0.0, 1.0), 17.0, Color32::from_black_alpha(20));
-    ui.painter().circle_filled(hr.center(), 16.0, t.panel);
-    ui.painter().text(hr.center(), Align2::CENTER_CENTER, "?", crate::theme::regular(15.0), t.text);
-    crate::right::menu_popup(&hresp).show(|ui| {
-        for (l, c) in [
-            (tr("Getting started"), "help.gettingStarted"),
-            (tr("Keyboard shortcuts"), "help.shortcuts"),
-            (tr("Help page"), "help.page"),
-            (tr("Check for updates…"), "help.checkForUpdates"),
-            (tr("About FigCraft"), "help.about"),
-        ] {
-            if crate::right::menu_item(ui, l, crate::shortcuts::shortcut(c).unwrap_or("")) {
-                crate::menus::invoke(app, c);
-                ui.close();
-            }
-        }
-    });
 }
 
 /// The pill shown for a file you can't edit now: Move and Hand (and Comment with a comment link),

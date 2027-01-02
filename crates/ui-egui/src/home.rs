@@ -501,7 +501,7 @@ fn opened_join(app: &mut FigApp) {
 }
 
 /// The Getting started card: short tips with their shortcuts as the keymap has them now, and a
-/// button that puts the card away (Help ▸ Getting started brings it back).
+/// button that puts the card away for good (the Help menu no longer offers it as a way back).
 fn getting_started(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
     let width = ui.available_width().min(3.0 * CARD_W + 2.0 * GAP);
     let columns = if width >= 720.0 { 3 } else { 1 };
@@ -517,7 +517,7 @@ fn getting_started(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
         ui.scope_id().with("tips_close"),
         close,
         Icon::Close,
-        tr("Hide these tips (Getting started in the Help menu shows them again)"),
+        tr("Hide these tips"),
     ) {
         app.run("help.gettingStarted", json!({"show": false}));
         app.services.save_prefs(&app.session.prefs);

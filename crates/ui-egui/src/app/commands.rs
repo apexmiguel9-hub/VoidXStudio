@@ -128,7 +128,6 @@ impl FigApp {
                 "dialog.preferences" => self.ui.preferences = true,
                 "dialog.missingFonts" => missing_fonts::request(self),
                 "dialog.createFromColor" => crate::sampled_color::request(self, &r.data),
-                "panel.shortcuts" => self.ui.shortcuts_panel = !self.ui.shortcuts_panel,
                 // MEDIDO en Android: el toggle es de upstream, y el foco se pide a mano o el teclado
                 // blando parpadea (`palette_focus_pending`).
                 "palette.actions" => {
@@ -244,7 +243,6 @@ impl FigApp {
                     }
                 }
                 "preview.close" => self.ui.preview = None,
-                "open.help" => self.services.open_url("https://getartcraft.com/apps/figcraft"),
                 // A link in text activated while editing (`text.openLink`): the engine checked it
                 // is a web or mail link.
                 "open.url" => {

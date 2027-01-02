@@ -351,7 +351,6 @@ pub use panels::right;
 pub use panels::scale_panel;
 pub use panels::section_panel;
 pub use panels::selection_colors;
-pub use panels::shortcuts_panel;
 pub use panels::typography;
 pub use panels::variable_ui;
 pub use panels::vector_panel;
@@ -490,10 +489,6 @@ pub struct UiState {
     /// What the interface size drew last frame and whether the window held it back. Set by
     /// [`FigApp::logic`] for the main window.
     pub ui_scale: ui_scale::Plan,
-    pub shortcuts_panel: bool,
-    /// The Keyboard shortcuts panel's tab and search text.
-    pub shortcuts_tab: figcraft_engine::keymap::Group,
-    pub shortcuts_query: String,
     /// An opacity digit just typed and when (a second one soon after makes an exact percentage).
     pub opacity_digit: Option<(u32, f64)>,
     pub home: bool,
@@ -707,9 +702,6 @@ impl Default for UiState {
             menu_input: None,
             rename_file: false,
             ui_scale: ui_scale::plan(1.0, None, None),
-            shortcuts_panel: false,
-            shortcuts_tab: figcraft_engine::keymap::Group::Essential,
-            shortcuts_query: String::new(),
             opacity_digit: None,
             home: false,
             home_view: home::Home::default(),

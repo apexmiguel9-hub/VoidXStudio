@@ -305,9 +305,6 @@ impl FigApp {
         // The project screens take the window over Home (a project can be open with no document).
         if (root && self.ui.projects.overlay_open) || (!project_open && (!self.has_files() || self.ui.home)) {
             home::show(self, ui);
-            // The shortcuts panel belongs to the canvas; it doesn't hang over the home screen
-            // (cleared after the home widgets, which may have just asked for it).
-            self.ui.shortcuts_panel = false;
             if root {
                 crate::projects::home_overlay(self, &ctx);
             }
@@ -334,7 +331,6 @@ impl FigApp {
                 } else {
                     crate::projects::logic_screen(self, ui);
                 }
-                self.ui.shortcuts_panel = false;
                 dialogs::keys(self, &ctx);
                 dialogs::show(self, &ctx);
                 updates_ui::show(self, &ctx);

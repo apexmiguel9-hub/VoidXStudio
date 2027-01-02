@@ -450,7 +450,8 @@ fn the_getting_started_card_closes_stays_closed_and_comes_back_from_help() {
     // The preference is kept with the others, so it stays closed next time.
     let kept: figcraft_engine::Prefs = serde_json::from_value(serde_json::to_value(&u.app.session.prefs).unwrap()).unwrap();
     assert!(kept.getting_started_dismissed);
-    // Help ▸ Getting started: back on the home screen, from wherever.
+    // The getting-started command (out of the menus, still the card's way back): back on the
+    // home screen, from wherever.
     u.app.run("file.new", json!({}));
     u.app.ui.home = false;
     u.app.ui.home_view.section = Section::Templates;

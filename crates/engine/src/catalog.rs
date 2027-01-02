@@ -269,11 +269,9 @@ pub static MENU: &[MenuItem] = &[
     m!("Libraries", "Open libraries", "libraries.open"),
     m!("Libraries", "Publish library…", "libraries.publish"),
     m!("Libraries", "Hide when publishing", "component.hideWhenPublishing"),
-    // Help
-    m!("Help", "Getting started", "help.gettingStarted"),
-    m!("Help", "Keyboard shortcuts", "help.shortcuts"),
-    m!("Help", "Help page", "help.page"),
-    m!("Help", "About FigCraft", "help.about"),
+    // Help: only the About window. Getting started, the shortcuts panel, the help page and the
+    // update check are out of the app's menus (the owner took them out).
+    m!("Help", "About VoidXStudio", "help.about"),
     // Toolbar
     m!("Tools", "Move", "tool.move"),
     m!("Tools", "Scale", "tool.scale"),
@@ -301,7 +299,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 }
 
 /// Items of FigCraft's own that the parity count leaves out (as it does the `collab.` ones).
-const OWN: [&str; 6] = ["file.newFromTemplate", "file.newBoard", "help.gettingStarted", "text.missingFonts", "image.crop", "text.directionAuto"];
+const OWN: [&str; 5] = ["file.newFromTemplate", "file.newBoard", "text.missingFonts", "image.crop", "text.directionAuto"];
 
 /// Coverage: (implemented, total, missing ids). `extra` lists ids implemented by the UI layer.
 pub fn parity(extra: &[&str]) -> (usize, usize, Vec<&'static str>) {

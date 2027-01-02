@@ -1,6 +1,6 @@
 //! Default keyboard shortcuts, grouped like the public shortcut reference, with the macOS keys and
-//! the Windows/Linux keys where they differ. The menus, the Keyboard shortcuts panel, the canvas,
-//! the control channel and the MCP `key` tool all resolve keys here, so a binding is defined once.
+//! the Windows/Linux keys where they differ. The menus, the canvas, the control channel and the
+//! MCP `key` tool all resolve keys here, so a binding is defined once.
 //!
 //! Notation: modifiers then the key, joined by `+` (`Shift+Cmd+K`). `Cmd` is the platform's
 //! command key (⌘ on macOS, Ctrl elsewhere), `Ctrl` the Control key (on Windows and Linux the same
@@ -24,7 +24,7 @@ impl Platform {
     }
 }
 
-/// The tabs of the Keyboard shortcuts panel.
+/// The shortcut groups, in the public shortcut reference's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Group {
     Essential,
@@ -160,7 +160,6 @@ const fn k(group: Group, id: &'static str, mac: &'static [&'static str]) -> Bind
 pub static KEYS: &[Binding] = &[
     // Essential
     k(Essential, "app.actions", &["Cmd+K", "Cmd+/"]).label("Actions…"),
-    k(Essential, "help.shortcuts", &["Ctrl+Shift+?"]).both(),
     k(Essential, "view.toggleUi", &["Cmd+\\"]),
     k(Essential, "view.fullscreen", &["Ctrl+Cmd+F"]).win(&["F11"]),
     k(Essential, "edit.pickColor", &["I", "Ctrl+C"]).win(&["I"]),

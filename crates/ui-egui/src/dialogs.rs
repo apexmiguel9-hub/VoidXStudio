@@ -197,7 +197,6 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
         || u.confirm_close
         || matches!(u.close_tab, Some(crate::windows::TabClose::Ask(_)))
         || u.export_preview
-        || u.shortcuts_panel
         || u.preferences
         || u.about;
     if !open || !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
@@ -216,7 +215,7 @@ pub fn keys(app: &mut FigApp, ctx: &Context) {
         u.close_tab = None;
         return;
     }
-    for flag in [&mut u.confirm_close, &mut u.export_preview, &mut u.shortcuts_panel, &mut u.preferences, &mut u.about] {
+    for flag in [&mut u.confirm_close, &mut u.export_preview, &mut u.preferences, &mut u.about] {
         if std::mem::take(flag) {
             return;
         }
@@ -388,7 +387,6 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
             app.ui.preferences = false;
         }
     }
-    crate::shortcuts_panel::show(app, ctx);
     if let Some((mut find, mut replace)) = app.ui.find.clone() {
         let mut open = true;
         let mut action = None;
