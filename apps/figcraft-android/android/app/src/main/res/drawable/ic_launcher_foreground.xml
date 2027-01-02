@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- VoidXStudio adaptive-icon foreground: ONLY the VX logo — paths 2 and 3 of the source icon
+     (assets/app-icon/voidxstudio-source.xml), with their shapes and linear gradients exactly as
+     drawn there. The rounded-square background and the "VoidXStudio" wordmark are left out, as
+     asked. The group scales and centres the logo in the adaptive icon's safe zone (the centre
+     66dp of the 108dp canvas): the logo's diagonal is fit inside that circle, so no launcher mask
+     crops it. The source icon is kept aside, untouched; this is a separate launcher file. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <group
+      android:pivotX="248.5"
+      android:pivotY="228.5"
+      android:scaleX="0.15187"
+      android:scaleY="0.15187"
+      android:translateX="-194.5"
+      android:translateY="-174.5">
+    <!-- The "V": source path 2, gradient #878787 -> #2B2A2A (top to bottom). -->
+    <path android:pathData="M142,312 L223,142 L193,142 L167.227,198 L156,220 L132.768,270.765 L128,280 L126.771,277.133 L125.979,275.283 L120,262 L104,228.5 L73,162 L67,147 L58,125 L76,125 L95.059,168 L120,221 L129,239 L144,209 L141,204 L136,193 L130.166,180.857 L106,125 L124,125 L154,186 L182.5,124 L250,124 L153,333 L142,312 Z">
+      <aapt:attr name="android:fillColor">
+        <gradient
+            android:type="linear"
+            android:startX="154"
+            android:startY="124"
+            android:endX="154"
+            android:endY="333">
+          <item
+              android:offset="0"
+              android:color="#878787" />
+          <item
+              android:offset="1"
+              android:color="#2B2A2A" />
+        </gradient>
+      </aapt:attr>
+    </path>
+    <!-- The "X": source path 3, gradient #8C8C8C -> #262525 (top to bottom). -->
+    <path android:pathData="M304.338,304.149 L272.444,304.149 L304.338,304.149 L365.763,207.94 L410.65,136.914 L378.756,136.914 L272.444,304.149 L304.338,304.149 L310.244,317.709 L250,317.709 L304.338,231.185 L312.606,216.98 L254.725,124 L313.788,124 L329.144,148.536 L322.056,160.159 L307.881,136.914 L277.169,136.914 L320.875,205.358 L372.85,124 L421.922,124 L433.094,124 L374.031,216.98 L382.3,232.477 L439,319 L376.394,319 L361.038,294.464 L369.306,282.841 L383.481,306.086 L415.375,306.086 L365.763,229.248 L310.244,317.709 Z">
+      <aapt:attr name="android:fillColor">
+        <gradient
+            android:type="linear"
+            android:startX="344.5"
+            android:startY="124"
+            android:endX="344.5"
+            android:endY="319">
+          <item
+              android:offset="0"
+              android:color="#8C8C8C" />
+          <item
+              android:offset="1"
+              android:color="#262525" />
+        </gradient>
+      </aapt:attr>
+    </path>
+  </group>
+</vector>

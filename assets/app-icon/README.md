@@ -39,3 +39,20 @@ image is not kept in this repo. License: see `LICENSE.txt`.
 
 Replace `figcraft.svg` (and `figcraft-small.svg`), then run `cargo xtask icon`. It needs `resvg`
 (`cargo install resvg`).
+
+## The VoidXStudio icon
+
+The VoidXStudio app's own icon, drawn by hand by the owner in the app:
+
+- `voidxstudio.png` (500×500): the full icon — the rounded square, the VX logo and the
+  "VoidXStudio" wordmark. The app UI (Home and About) paints it as-is (`theme::paint_app_icon`).
+- `voidxstudio.svg`: the vector source of the same drawing.
+- `voidxstudio-source.xml`: the drawing as an Android `<vector>` drawable (six paths). The Android
+  launcher's adaptive foreground (`res/drawable/ic_launcher_foreground.xml`) takes only the VX
+  logo's two paths (paths 2 and 3), with their shapes and linear gradients unmodified, centred in
+  the adaptive safe zone; the rounded square and the wordmark are left out of the launcher, as the
+  owner asked.
+
+Provenance: the owner's original files, copied into this repository unmodified (the originals stay
+where they were); nothing was redesigned. Licence: MIT OR Apache-2.0, as original work of the
+project (the same terms as the rest of the repository; `LICENSE-MIT`, `LICENSE-APACHE`).

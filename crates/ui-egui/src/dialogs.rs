@@ -162,7 +162,7 @@ fn about_body(ui: &mut egui::Ui, t: &Tokens) {
         let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
         crate::theme::paint_app_icon(ui, r);
         ui.vertical(|ui| {
-            let (wordmark, _) = ui.allocate_exact_size(vec2(130.0, 23.0), Sense::hover());
+            let (wordmark, _) = ui.allocate_exact_size(vec2(170.0, 23.0), Sense::hover());
             crate::theme::paint_wordmark(ui.painter(), egui::pos2(wordmark.min.x, wordmark.center().y), 18.0, t);
             ui.label(RichText::new(trf("Version {version}", &[("version", &VERSION)])).color(t.text_secondary));
         });
@@ -235,7 +235,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     let t = Tokens::get(ctx);
     if app.ui.about {
         let mut open = true;
-        window(tr("About FigCraft"), ctx).open(&mut open).show(ctx, |ui| {
+        window(tr("About VoidXStudio"), ctx).open(&mut open).show(ctx, |ui| {
             ui.set_width(dialog_width(ui.ctx(), ABOUT_WIDTH));
             tab_strip(ui, &t, &AboutTab::ALL, AboutTab::label, &mut app.ui.about_tab);
             ui.add_space(12.0);
