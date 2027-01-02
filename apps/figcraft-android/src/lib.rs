@@ -46,9 +46,79 @@ mod permiso;
 // movil tiene `Landroid/app/NativeActivity;` en sus `.dex`).
 
 /// El `eframe::App` del port. Reenvia a `FigApp`, que ya trae 100% de la UI.
-pub struct App(pub FigApp);
+pub struct App {
+    pub fig: FigApp,
+    /// Copias de recuperación que una corrida anterior dejó sin guardar, barridas una vez al
+    /// abrir. El diálogo ofrece restaurar cada una como archivo nuevo; `recovery_dismissed` deja
+    /// que la X lo posponga hasta la próxima apertura.
+    recovery: Vec<figcraft_ui_egui::recovery::RecoveryCopy>,
+    recovery_scanned: bool,
+    recovery_dismissed: bool,
+}
 
 impl App {
+    /// Scan once at start-up for the recovery copies an earlier run left, then copy the open
+    /// documents' unsaved work on a background thread at most every ~10 s, so an Android kill does
+    /// not lose it.
+    #[cfg(target_os = "android")]
+    fn recovery_tick(&mut self) {
+        let Some(dir) = browser::recovery_dir() else { return };
+        let run = figcraft_ui_egui::recovery::run_id();
+        if !self.recovery_scanned {
+            self.recovery_scanned = true;
+            self.recovery = figcraft_ui_egui::recovery::pending(&dir, &run);
+        }
+        figcraft_ui_egui::recovery::write_copies(&dir, &run, &self.fig.session);
+    }
+
+    /// Offer to restore work an earlier run left unsaved: each restores as a fresh, uniquely named
+    /// file (never overwriting one that exists) and opens; Delete drops only the recovery copy.
+    #[cfg(target_os = "android")]
+    fn recovery_dialog(&mut self, ui: &egui::Ui) {
+        if self.recovery.is_empty() || self.recovery_dismissed {
+            return;
+        }
+        let mut open = true;
+        let mut restore = None;
+        let mut discard = None;
+        egui::Window::new(figcraft_ui_egui::i18n::tr("Unsaved changes"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(320.0)
+            .open(&mut open)
+            .show(ui.ctx(), |ui| {
+                ui.label(figcraft_ui_egui::recovery::offer_text());
+                for copy in self.recovery.iter() {
+                    ui.horizontal(|ui| {
+                        ui.label(&copy.name);
+                        if ui.button(figcraft_ui_egui::i18n::tr("Restore")).clicked() {
+                            restore = Some(copy.clone());
+                        }
+                        if ui.button(figcraft_ui_egui::i18n::tr("Delete")).clicked() {
+                            discard = Some(copy.clone());
+                        }
+                    });
+                }
+            });
+        if !open {
+            self.recovery_dismissed = true;
+            return;
+        }
+        if let Some(copy) = restore {
+            if let Some(target) = browser::recovered_dir()
+                && let Ok(path) = figcraft_ui_egui::recovery::restore(&copy, &target)
+            {
+                self.fig.run("file.open", serde_json::json!({"path": path.to_string_lossy()}));
+            }
+            self.recovery.retain(|c| c.figcraft != copy.figcraft);
+        }
+        if let Some(copy) = discard {
+            figcraft_ui_egui::recovery::discard(&copy);
+            self.recovery.retain(|c| c.figcraft != copy.figcraft);
+        }
+    }
+
     /// PRUEBA: volca cada 3 s las metricas de rendimiento que `FigApp` ya mide.
     ///
     /// MEDIDO que hace falta: en el movil de pruebas figcraft va a 33-65 fps y vectorcraft a
@@ -71,7 +141,7 @@ impl App {
             if t - p.1 < 3.0 {
                 return;
             }
-            let i = self.0.inspect();
+            let i = self.fig.inspect();
             let frames = i["framesDrawn"].as_u64().unwrap_or(0);
             let dt = t - p.1;
             let fps = if frames > p.0 { (frames - p.0) as f64 / dt } else { 0.0 };
@@ -100,9 +170,11 @@ impl eframe::App for App {
         // retraso, que en un movil de 120 fps se ve.
         #[cfg(target_os = "android")]
         browser::logic(ctx);
+        #[cfg(target_os = "android")]
+        self.recovery_tick();
         // Upstream v0.12.1 split the old `FigApp::logic` into `background_tick` (deadlines,
         // control queues, autosave) and the frame itself, and the desktop app guards it.
-        figcraft_ui_egui::windows::guard(&mut self.0, ctx, |fig| fig.background_tick(ctx));
+        figcraft_ui_egui::windows::guard(&mut self.fig, ctx, |fig| fig.background_tick(ctx));
     }
 
     fn raw_input_hook(&mut self, _ctx: &egui::Context, _raw: &mut egui::RawInput) {
@@ -134,7 +206,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        figcraft_ui_egui::windows::guard(&mut self.0, &ctx, |fig| fig.ui(ui));
+        figcraft_ui_egui::windows::guard(&mut self.fig, &ctx, |fig| fig.ui(ui));
         // MEDIDO: el aviso va en una `Window` propia y **no** en el `Ui` del editor, porque
         // en el `Ui` sale pegado a la barra de estado, encima del texto de ayuda.
         //
@@ -150,6 +222,8 @@ impl eframe::App for App {
                 .title_bar(false)
                 .show(ui.ctx(), browser::aviso);
         }
+        #[cfg(target_os = "android")]
+        self.recovery_dialog(ui);
     }
 }
 
@@ -213,7 +287,7 @@ pub fn build(cc: &eframe::CreationContext<'_>) -> std::result::Result<Box<dyn ef
     };
     #[cfg(not(target_os = "android"))]
     let app = FigApp::new(session, services);
-    Ok(Box::new(App(app)))
+    Ok(Box::new(App { fig: app, recovery: vec![], recovery_scanned: false, recovery_dismissed: false }))
 }
 
 /// Solo OpenGL ES.

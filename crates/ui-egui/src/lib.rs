@@ -33,6 +33,7 @@ pub mod popover;
 pub mod present;
 pub mod project;
 pub mod projects;
+pub mod recovery;
 pub mod shortcuts;
 pub mod tabs;
 pub mod theme;

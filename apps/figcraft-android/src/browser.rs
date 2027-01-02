@@ -311,6 +311,17 @@ pub fn fonts_dir() -> Option<PathBuf> {
     DATA_DIR.get().map(|dir| dir.join("fonts"))
 }
 
+/// Recovery copies of unsaved work, under the private files: written while the app runs, offered
+/// to restore the next time it opens.
+pub fn recovery_dir() -> Option<PathBuf> {
+    DATA_DIR.get().map(|dir| dir.join("Recovery"))
+}
+
+/// Where a restored recovery copy lands, under the private files.
+pub fn recovered_dir() -> Option<PathBuf> {
+    DATA_DIR.get().map(|dir| dir.join("recovered"))
+}
+
 /// Read the preferences saved by an earlier run, if any. The engine's `Prefs` is the part of
 /// `state.json` this port keeps; a missing or unreadable file simply means defaults (dark).
 pub fn load_prefs() -> Option<Prefs> {
